@@ -14,7 +14,7 @@
  import {Diamond,RectangleHorizontal,MoveRight} from '@lucide/svelte'
  import {onMount,tick} from 'svelte'
  export let p,pf,onlineFiles,roots,relocate,data,save,inspect,go,relate,reference,promptBox,notify,versions,openFile
- export let menuAt,confirmBox,detachRoot
+ export let menuAt,confirmBox,detachRoot,goFolder
  export let boardRequest=null,directories={},watching=false,binding=()=>{}
  let dirView,activeDir='',lastIndex,skipClick=false
  let areaWidth=1200,preferred=0,resize=null
@@ -49,6 +49,7 @@
   const item=folderItem(r,path)
   menuAt(e,item.label,[
    ['FolderPlus','加入画布',()=>addFolder(item)],
+   ['Files','在资料页查看',()=>openNode(item)],
    ['FolderOpen','在目录树中展开',()=>dirView?.revealFolder(dirKey(item))],
    !path&&['Link2Off','解除关联',()=>detachRoot(r)]
   ])
@@ -776,7 +777,7 @@
  if(!selected&&['Delete','F2'].includes(e.key))return
  if(['Tab','Enter','F2','Delete'].includes(e.key)){e.preventDefault();if(e.repeat)return;if(e.key==='F2')rename();else if(e.key==='Delete')remove();else topic(e.key==='Enter')}
  }
- function openNode(n){
+ function openNode(n,inTree=false){
  if(n.studyId)return go(p.id,3,n.studyId)
  if(n.file){
  const a=byId.get(n.file)
@@ -786,6 +787,7 @@
  if(n.dir){
  if(!sources.has(n.dir))return notify('该目录已移除，请在资料页重新关联')
  if(!catalogue.folders.has(dirKey(n)))return notify('找不到目录，可在项目的「关联资料」中重新定位')
+ if(!inTree)return goFolder(dirKey(n),b.id,n.id)
   drawer=true;outline=false;relationView=false;query='';activeDir=dirKey(n)
   tick().then(()=>dirView?.revealFolder(activeDir))
  return
@@ -807,7 +809,7 @@
  ['GitBranch','建立资料关系',()=>relate(a)])
  else if(n.file)actions.push(['Link2','恢复引用',()=>openNode(n)])
  else if(n.event)actions.push(['History',evt&&!evt.removed?'查看事件':'恢复事件',()=>openNode(n)])
- else if(n.dir)actions.push(['FolderOpen','定位目录',()=>openNode(n)])
+ else if(n.dir)actions.push(['Files','在资料页查看',()=>openNode(n)],['FolderOpen','在目录树中展开',()=>openNode(n,true)])
  if(actions.length)actions.push(null)
  actions.push(['Palette','节点样式',showStyle],['ArrowRight','连接节点',()=>beginLink(n)],['GitBranch','连接已有子主题',()=>beginLink(n,null,true)],['MapPin','定位节点',()=>focus(n)],['Plus','新增子主题',()=>topic()])
  if(n!==root)actions.push(['CornerDownRight','新增同级主题',()=>topic(true)])
@@ -906,7 +908,7 @@
  {#if outline}
  {#each tree(root,nodes) as x}
  {@const issue=status(x.n,byId,eventById,sources,catalogue.folders)}
- <button class="quiet" class:active={multi.size?multi.has(x.n.id):selected===x.n.id} style:padding-left={8+x.depth*12+'px'} onclick={()=>focus(x.n)} oncontextmenu={e=>nodeMenu(e,x.n)} title={labels.get(x.n.id)+(issue?' · '+issue:'')}>
+ <button class="quiet" class:active={multi.size?multi.has(x.n.id):selected===x.n.id} style:padding-left={8+x.depth*12+'px'} onclick={()=>focus(x.n)} ondblclick={()=>{if(x.n.dir)openNode(x.n)}} oncontextmenu={e=>nodeMenu(e,x.n)} title={labels.get(x.n.id)+(issue?' · '+issue:'')}>
  {#if issue}<Icon name="Link2Off" size={14}/>{/if}<span class="ellipsis">{labels.get(x.n.id)}</span>
  </button>
  {/each}
@@ -923,7 +925,7 @@
  {:else}
  <div class="shelfSearch"><Icon name="Search" size={15}/><input placeholder="搜索目录、文件或事件" bind:value={query} onkeydown={e=>{if(e.key==='Escape'&&!e.isComposing)query=''}}/>
  {#if query}<button class="quiet" title="清除搜索" onclick={()=>query=''}><Icon name="X" size={14}/></button>{/if}</div>
- <DirectoryTree boardTree={catalogue} bind:this={dirView} {roots} pf={onlineFiles} {directories} {watching} {binding} {activeDir} {folderItem} {browse} {notify} {fileMenu} {rootMenu} bind:query beginMove={pickup} selected="" choose={ref} activate={inspect} fileKey={()=>{}}/>
+ <DirectoryTree boardTree={catalogue} bind:this={dirView} {roots} pf={onlineFiles} {directories} {watching} {binding} {activeDir} {folderItem} {browse} {notify} {fileMenu} {rootMenu} bind:query beginMove={pickup} selected="" choose={ref} activate={inspect} activateFolder={openNode} fileKey={()=>{}}/>
  <div class="supplement">
  {#if moreFiles.length}
  <div class="caption">其他资料 · {moreFiles.length}</div>
@@ -1051,7 +1053,7 @@
  {#if cur.file&&!details}<button onclick={()=>openNode(cur)}>恢复引用</button>{/if}
  {#if cur.studyId}<button onclick={()=>openNode(cur)}>查看研究阶段</button>{/if}
  {#if cur.event}<button onclick={()=>openNode(cur)}>{eventById.get(cur.event)?.removed?'恢复事件':'查看事件'}</button>{/if}
- {#if cur.dir}<button onclick={()=>openNode(cur)}>定位目录</button>{/if}
+ {#if cur.dir}<button onclick={()=>openNode(cur)}>在资料页查看</button>{/if}
  {#if cur!==root}<button title="移除节点" onclick={e=>{if(e.detail<2)remove()}}><Icon name="Trash2"/></button>{/if}
  {/if}
  </div>

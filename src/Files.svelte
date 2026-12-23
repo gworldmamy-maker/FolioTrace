@@ -300,6 +300,12 @@
   selected='';q='';year='';type='';tag=''
   filter('root',r.id,path)
  }
+ export async function openDirectory(key){
+  const node=catalogue.folders.get(key)
+  if(!node)return notify('找不到该文件夹，请检查目录关联或重新扫描项目')
+  hideTree=false
+  await enterFolder(node)
+ }
  async function enterFolder(node){
   if(!node)return
   browse(node.r,node.path)
@@ -414,6 +420,7 @@
     clearFilters()
     if(target){await tick();reveal(target.id)}
    }],
+   r.folder&&['FolderOpen','在文件夹中定位',()=>call('showFolder',p.id,r.id,sub)],
    activeDir&&['X','取消目录筛选',()=>filter()],
    ...(blank?[['ClipboardPaste','粘贴',()=>diskAction('paste',targetFolder(r,sub)),false,'Ctrl+V']]:r.folder?diskRows(folderItem(r,sub),targetFolder(r,sub)):[]),null,
    r.folder&&['Download','导入外部文件…',()=>importExternal(r.id,sub.replace(/\\$/,''))],

@@ -195,6 +195,10 @@ const actions={
  planImport:(pid,root,prefix,sources)=>task(j=>imports.plan(lib,pid,root,prefix,sources,selected,j,report)),
  importFiles:token=>task(j=>imports.commit(lib,token,j,report,native)),
  makeFolder:(...args)=>task(()=>moves.createFolder(lib,...args)),
+ showFolder:async(pid,root,prefix)=>{
+  const dir=await moves.directory(lib,pid,root,prefix).catch(()=>{throw Error('无法定位文件夹，请检查磁盘连接或重新扫描项目')})
+  shell.showItemInFolder(dir)
+ },
  planMove:(...args)=>task(()=>moves.prepare(lib,...args)),
  moveFiles:token=>task(j=>moves.execute(lib,token,native,j,report)),
  agentSettings:()=>control.settings(),agentTest:testAgent,

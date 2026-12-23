@@ -312,6 +312,13 @@
  if(id2)await jump(id2)
  }
  async function jump(id){await tick();document.getElementById('item'+id)?.scrollIntoView({block:'center'})}
+ async function goFolder(key,boardId,nodeId){
+  const id=pid
+  if(boardId)boardRequest={boardId,nodeId}
+  await go(id,1)
+  await tick()
+  if(pid===id&&tab===1)await filesView?.openDirectory(key)
+ }
  function changeTab(i){if(i!==tab){remember();checked=[];selected=''}tab=i;p.view=i;filter='';save()}
  async function update(a,key,value){a[key]=value;data=data;await save()}
  let allowBlank=false
@@ -418,6 +425,11 @@
  })
  }
  function binding(){draft={roots:structuredClone(p.roots)};estimate=null;modal='关联目录与文件'}
+ function openLinkedRoot(r){
+  if(draft.roots.some(item=>!p.roots.some(a=>a.id===item.id)))return notify('有新添加的资料，请先确认并索引')
+  if(!visibleRoots.some(a=>a.id===r.id))return notify('目录无法访问，请检查磁盘连接')
+  return goFolder(r.id+':')
+ }
  async function pick(folder,drop=null){
  let roots=drop||await call('pick',folder)
  if(modal==='新建项目'&&!draft.name&&roots?.[0]?.folder)draft.name=base(roots[0].p)
@@ -945,7 +957,7 @@
  {:else if tab===1}
  <Files {detachRoot} {diskRows} {diskAction} {watching} bind:this={filesView} {importExternal} {mapFolder} {newFolder} {moveFiles} {directories} {sendToBoard} {openBoard} {menuAt} {confirmBox} {removeGroup} {jumpToken} {p} roots={visibleRoots} {pf} files={browsable} {versions} {data} bind:selected bind:checked {info} {editFile} {relate} {reference} {inspect} {binding} {scan} {addGroup} {renameGroup} {openFile} {contextMenu} {eventEdit} {snap} {relocate} {go} {update} {notify}/>
  {:else if tab===2}
- <Board {detachRoot} {directories} {watching} {binding} bind:this={agentView} {boardRequest} {menuAt} {confirmBox} {p} roots={visibleRoots} {relocate} pf={references} onlineFiles={pf} {data} {save} {inspect} {go} {relate} {reference} {promptBox} {notify} {versions} {openFile}/>
+ <Board {goFolder} {detachRoot} {directories} {watching} {binding} bind:this={agentView} {boardRequest} {menuAt} {confirmBox} {p} roots={visibleRoots} {relocate} pf={references} onlineFiles={pf} {data} {save} {inspect} {go} {relate} {reference} {promptBox} {notify} {versions} {openFile}/>
  {:else if tab===3}
  <section class="page"><div class="row"><h2>项目历程</h2><div class="grow"></div><select bind:value={filter}><option value="">所有事件</option>{#each etypes as t}<option>{t}</option>{/each}<option>已移除</option></select><button onclick={()=>sortDesc=!sortDesc}>{sortDesc?'从新到旧 ↓':'从旧到新 ↑'}</button></div>
  {#if p.research?.length}<Study entries={p.research} pf={references} {inspect} boards={p.boards} {openBoard} {focusEvent}/>{/if}
@@ -1254,7 +1266,10 @@
  <div class="row"><button onclick={()=>pick(true)}><Icon name="FolderPlus"/>{draft.roots.length?'继续添加目录':'关联目录'}</button><button onclick={()=>pick(false)}>添加文件</button>
  {#if draft.roots.length}<button disabled={busy} onclick={async()=>estimate=await task('预估数量','scan',pid||draft.id,true,draft.roots)}>预估数量</button>{/if}</div>
  <small>只建立索引，原文件保留在原位。忽略 {data.settings.ignore||'无'}，跳过链接和资料库。</small>
- {#each draft.roots as r,i}<div class="row"><Icon name={r.folder?'Folder':'File'}/><span class="path grow">{r.p}</span>
+ {#each draft.roots as r,i}<div class="row"><Icon name={r.folder?'Folder':'File'}/>
+ {#if modal==='关联目录与文件'&&r.folder&&p.roots.some(a=>a.id===r.id)}
+ <span class="path grow" title="双击在资料页查看" ondblclick={()=>openLinkedRoot(r)}>{r.p}</span>
+ {:else}<span class="path grow">{r.p}</span>{/if}
  {#if draft.roots.some((a,j)=>j!==i&&r.p.toLowerCase().startsWith(a.p.toLowerCase()+'\\'))}<small>重叠，自动去重</small>{/if}
  {#if !p?.roots.some(a=>a.id===r.id)||modal==='新建项目'}<button class="quiet" onclick={()=>{draft.roots=draft.roots.filter(a=>a!==r);estimate=null}}><Icon name="X"/></button>{:else}<button onclick={()=>relocate(r,r.folder?null:files.find(x=>x.pid===pid&&x.root===r.id))}>重新定位</button><button onclick={()=>detachRoot(r)}><Icon name="Link2Off" size={15}/>解除关联</button>{/if}</div>{/each}
  {#if modal==='关联目录与文件'&&files.some(a=>a.pid===pid&&a.hidden===1)}

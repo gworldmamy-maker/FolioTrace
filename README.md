@@ -2,7 +2,7 @@
 
 **把本地文件、项目历程和交付版本放在一起。** FolioTrace 是一款 Windows 桌面应用。关联已有文件夹，就能在原有目录上整理资料、画流程图、记录关键决策，回看某次汇报用过的文件。
 
-[下载 Windows x64 安装版](https://github.com/gworldmamy-maker/FolioTrace/releases/download/v1.8.0/FolioTrace-1.8.0-setup.exe) · [下载免安装版](https://github.com/gworldmamy-maker/FolioTrace/releases/download/v1.8.0/FolioTrace-1.8.0-windows-x64.zip) · [最新发布](https://github.com/gworldmamy-maker/FolioTrace/releases/latest) · [使用指南](docs/使用指南.md) · [接入 AI Agent](docs/Agent接入.md)
+[下载 Windows x64 安装版](https://github.com/gworldmamy-maker/FolioTrace/releases/download/v1.8.1/FolioTrace-1.8.1-setup.exe) · [下载免安装版](https://github.com/gworldmamy-maker/FolioTrace/releases/download/v1.8.1/FolioTrace-1.8.1-windows-x64.zip) · [最新发布](https://github.com/gworldmamy-maker/FolioTrace/releases/latest) · [使用指南](docs/使用指南.md) · [接入 AI Agent](docs/Agent接入.md)
 
 ![项目首页，可按分类展开项目，查看置顶项目、当前阶段与最近进展](docs/images/projects.png)
 
@@ -13,6 +13,8 @@
 ### 浏览和整理原件
 
 在目录树中展开「原始数据」，按月份查找采样记录。可预览 Markdown、文本和常用 Office 文档。将外部文件拖到目标文件夹会复制到磁盘，移动、重命名和移到回收站也会作用于真实文件。只想归类时，可以使用分组。
+
+双击画布里的文件夹节点，可直接跳到资料页的对应位置。右键单击资料页目录树、列表或缩略图中的文件夹，选择「在文件夹中定位」，即可在 Windows 资源管理器中选中它。
 
 ![项目资料页，左侧展开文件夹，右侧查看文件和修改日期](docs/images/files.png)
 

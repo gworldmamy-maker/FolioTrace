@@ -1,6 +1,6 @@
 {
   "name": "foliotrace",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "description": "管理本机 FolioTrace 项目、查阅资料、梳理研究过程并绘制可编辑画布。",
   "author": { "name": "FolioTrace contributors" },
   "repository": "https://github.com/gworldmamy-maker/FolioTrace",

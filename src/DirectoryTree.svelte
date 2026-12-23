@@ -3,7 +3,7 @@
  import Icon from './Icon.svelte'
  import FileIcon from './FileIcon.svelte'
  import {match} from './lib'
- export let folderItem,watching=false
+ export let folderItem,watching=false,activateFolder=null
  export let roots,pf,selected,activeDir,binding,rootMenu,fileMenu,browse,choose,activate,fileKey,notify
  export let directories={},jumpToken=0,dropKey='',moving=false,beginMove
  import {directoryIndex} from './directoryIndex.mjs'
@@ -197,7 +197,7 @@
   {#if n.children?.length}
   <button class="quiet dirToggle" class:opened tabindex="-1" title={(opened?'收起 ':'展开 ')+n.name} onclick={e=>{focusRow(e);open(n,!opened)}}><Icon name="ChevronRight" size={13}/></button>
   {:else}<span class="dirSpacer"></span>{/if}
-  <button class="quiet dirName" tabindex="-1" title={full+(n.file?.alias?'\n别名 · '+n.file.alias:'')} onclick={e=>{if(boardTree&&e.detail>1)return;focusRow(e);select(n)}} ondblclick={()=>{if(n.file&&!boardTree)activate(n.file)}}>
+  <button class="quiet dirName" tabindex="-1" title={full+(n.file?.alias?'\n别名 · '+n.file.alias:'')} onclick={e=>{if(boardTree&&e.detail>1)return;focusRow(e);select(n)}} ondblclick={()=>{if(directory)activateFolder?.(folderItem(n.r,n.path));else if(n.file&&!boardTree)activate(n.file)}}>
    {#if directory}
    <svg class="folderGlyph" class:openGlyph={opened||dropKey===n.key} width="18" height="17" viewBox="0 0 22 20" aria-hidden="true">
     <path fill="var(--accent)" d="M1 4a2 2 0 0 1 2-2h5l2.6 2H18a2 2 0 0 1 2 2v9.4a2.6 2.6 0 0 1-2.6 2.6H3.6A2.6 2.6 0 0 1 1 15.4Z"/>
