@@ -1,0 +1,68 @@
+# FolioTrace
+
+**把本地文件、项目历程和交付版本放在一起。** FolioTrace 是一款 Windows 桌面应用。关联已有文件夹，就能在原有目录上整理资料、画流程图、记录关键决策，回看某次汇报用过的文件。
+
+[下载 Windows x64 安装版](https://github.com/gworldmamy-maker/FolioTrace/releases/download/v1.6.1/FolioTrace-1.6.1-setup.exe) · [下载免安装版](https://github.com/gworldmamy-maker/FolioTrace/releases/download/v1.6.1/FolioTrace-1.6.1-windows-x64.zip) · [最新发布](https://github.com/gworldmamy-maker/FolioTrace/releases/latest) · [使用指南](docs/使用指南.md) · [接入 AI Agent](docs/Agent接入.md)
+
+![项目首页，可按分类展开项目，查看置顶项目、当前阶段与最近进展](docs/images/projects.png)
+
+## 从一个文件夹开始
+
+选择「从文件夹创建项目」，添加一个或多个本地目录。可按课题、论文或个人作品自定义分类，给每个项目设置封面和阶段。以下截图来自实际运行的应用，使用虚构的「海岸观测站」示例。首次启动为空资料库。
+
+### 浏览和整理原件
+
+在目录树中展开「原始数据」，按月份查找采样记录。可预览 Markdown、文本和常用 Office 文档。将外部文件拖到目标文件夹会复制到磁盘，移动、重命名和移到回收站也会作用于真实文件。只想归类时，可以使用分组。
+
+![项目资料页，左侧展开文件夹，右侧查看文件和修改日期](docs/images/files.png)
+
+### 把文件连成一张图
+
+从目录树拖入文件夹、文件或事件，每次只添加所选节点。用连线标出数据、脚本与成果之间的关系，拖动线条调整弯曲或改接端点。左键框选，中键平移，双击文件节点预览。
+
+![项目画布将观测计划、原始数据、分析脚本和成果报告关联到具体文件](docs/images/canvas.png)
+
+### 回看一次汇报
+
+在历程里记录日期、结论和相关文件，把对外报告与内部依据分开。事件默认引用当前文件。需要保留当时的内容时，保存快照，之后可以对比版本或生成交付包。
+
+![项目历程中查看采样位置确认和秋季数据校验记录](docs/images/timeline.png)
+
+### 解除目录关联
+
+在「资料 → 原始目录」右键单击已关联的**根目录**，选择「解除关联」并确认。磁盘原件、历史记录、画布节点和快照都会保留。仍被其他关联目录覆盖的文件会继续显示。单独关联的文件也能在「关联资料」中解除。
+
+![从原始目录的右键菜单解除与当前项目的关联](docs/images/unlink.png)
+
+## 用 AI Agent 操作项目
+
+打开「设置 → AI 与 MCP」，开启直接控制，点击「复制指令」发给支持 MCP 的 Agent。保持应用运行，便可在窗口中查看变化和操作记录。例如可以让 Agent 执行下面的任务。
+
+> 打开海岸观测站，按月份把潮位数据、处理脚本和报告连到一张新画布上。保留文件原来的位置。
+
+直接控制允许客户端读取资料和修改磁盘原件，请只连接可信客户端。可随时断开连接。[查看工具清单与配置方法](docs/Agent接入.md)
+
+## 安装与更新
+
+- 安装向导支持自选目录。免安装版请完整解压，再打开 `FolioTrace.exe`。两种版本共用当前 Windows 用户的本地资料库，请避免同时运行。
+- 需要 Microsoft Edge WebView2 Runtime。基础功能可离线使用，Office 原版预览需要对应的本机预览插件。
+- 从 1.6.0 起，程序默认自动检查 GitHub Releases 并下载新版。打开「设置 → 软件更新」也能手动检查。保存工作后点击「重启并更新」，程序将在原目录完成升级。更早版本请先手动安装。
+- 更新时验证 Ed25519 清单签名和程序包 SHA-256。Windows 可执行文件未使用 Authenticode 签名。更新请求不上传项目资料。资料库保存在 `%LOCALAPPDATA%\Xuye`，重要原件请另行备份。
+
+## 从源码构建
+
+使用 Windows x64、PowerShell 7、Node.js 24.16.0、Rust stable 的 `x86_64-pc-windows-gnu` 工具链及 MinGW-w64。原生辅助程序使用 .NET Framework 4.x 的 C# 编译器。制作安装包还需要 NSIS，将 `makensis.exe` 加入 PATH 或设置 `NSISDIR`。
+
+```powershell
+npm.cmd ci
+npm.cmd test
+npm.cmd run pack
+npm.cmd start
+npm.cmd run installer
+```
+
+构建结果写入 `release/`。前端使用 Svelte 5 和 TypeScript，桌面窗口使用 Tauri 2，Node.js 资料进程管理 SQLite 索引、预览和快照。[构建与发布说明](docs/本地发布.md)
+
+## 许可证
+
+采用 [MIT 许可证](LICENSE)，允许商用和修改，分发时请保留版权和许可声明。第三方组件遵循各自的许可证。

@@ -1,0 +1,102 @@
+const assert=require('node:assert/strict'),path=require('node:path'),fs=require('node:fs')
+const {execFile}=require('node:child_process'),execute=require('node:util').promisify(execFile)
+module.exports=async function({start,stop,db,sleep,out,processId}){
+ const home=path.dirname(db),src=path.join(home,'外部资料'),dst=path.join(home,'工程样例','仿真')
+ assert(/^run-\d+$/.test(path.basename(home))&&path.dirname(home)===path.resolve('tests'))
+ const folder=path.join(src,'实验组'),file=path.join(src,'数据说明.txt'),target=path.join(dst,path.basename(file))
+ fs.mkdirSync(path.join(folder,'空目录'),{recursive:true})
+ fs.writeFileSync(file,'外部文件内容')
+ fs.writeFileSync(path.join(folder,'试验.csv'),'time,v\n1,2\n')
+ let page
+ const el=s=>page.locator(s)
+ const dir=name=>el('.dirRow[data-dir]').filter({hasText:name}).first()
+ const row=name=>el('.fileline').filter({hasText:name}).first()
+ async function open(){
+  page=await start(db);page.setDefaultTimeout(10000)
+  await el('article').filter({hasText:'海风'}).first().click()
+  await el('.tabs').getByText('资料',{exact:true}).click()
+  await el('.syncDot').waitFor()
+  await dir('工程样例').locator('.dirToggle').click()
+  await dir('仿真').locator('.dirName').click()
+  await page.evaluate(()=>{
+   window.events=[]
+   addEventListener('native-drag',e=>{if(e.detail.kind!=='over')events.push(e.detail)})
+   addEventListener('native-drop',e=>events.push(e.detail))
+  })
+  await sleep(600)
+ }
+ async function drop(paths,list=false){
+  const pathsFile=path.join(home,'sources.json')
+  fs.writeFileSync(pathsFile,JSON.stringify(paths))
+  const {x,y}=await (list?el('.filelist'):dir('仿真').locator('.dirName')).evaluate(n=>{
+   const b=n.getBoundingClientRect(),d=window.devicePixelRatio
+   return {x:Math.round(d*(b.x+b.width/2)),y:Math.round(d*(b.y+b.height/2))}
+  })
+  await page.bringToFront()
+  try{
+   const {stdout}=await execute('powershell.exe',['-NoProfile','-STA','-File',path.resolve('tests/ole-drop.ps1'),'-ProcessId',String(processId()),'-X',String(x),'-Y',String(y),'-PathsJson',pathsFile],{windowsHide:true,timeout:18000})
+   console.log(stdout.trim())
+  }finally{console.log('native drag',await page.evaluate(()=>events.map(a=>a.kind||a.error||a.dropId)))}
+ }
+ try{
+  await open()
+  await drop([file,folder])
+  await row('数据说明.txt').waitFor()
+  await row('试验.csv').waitFor()
+  assert(fs.statSync(path.join(dst,'实验组','空目录')).isDirectory())
+  assert.equal(fs.readFileSync(target,'utf8'),fs.readFileSync(file,'utf8'))
+  assert.equal(fs.readFileSync(path.join(dst,'实验组','试验.csv'),'utf8'),fs.readFileSync(path.join(folder,'试验.csv'),'utf8'))
+  await page.screenshot({path:out+'external.png'})
+  console.log('PASS native OLE multi-drop to subfolder, intact originals, exact copies, empty directory')
+  const more=path.join(src,'补充材料.txt')
+  fs.writeFileSync(more,'ok');fs.writeFileSync(file,'同名不同内容')
+  await drop([file,more])
+  await el('.dialog').getByText(/跳过 1 项/).waitFor()
+  await el('.dialog').getByText('取消',{exact:true}).click()
+  assert(!fs.existsSync(path.join(dst,'补充材料.txt')))
+  await drop([file,more],true)
+  await el('.dialog').getByText('确认复制',{exact:true}).click()
+  await row('补充材料.txt').waitFor()
+  assert.equal(fs.readFileSync(target,'utf8'),'外部文件内容')
+  console.log('PASS same-name conflict, cancel and skip')
+  await row('补充材料.txt').click({button:'right'})
+  await el('.commandMenu').getByText('重命名原件…').click()
+  await el('.dialog input').fill('项目材料.txt')
+  await el('.dialog').getByText('确定',{exact:true}).click()
+  await row('项目材料.txt').waitFor()
+  await el('.scopeChip').filter({hasText:'仿真'}).waitFor()
+  assert(!fs.existsSync(path.join(dst,'补充材料.txt')))
+  assert.equal(fs.readFileSync(path.join(dst,'项目材料.txt'),'utf8'),'ok')
+  console.log('PASS material renamed on disk from context menu')
+  const live=path.join(dst,'新增说明.txt'),renamed=path.join(dst,'重命名.txt')
+  fs.writeFileSync(live,'首次写入')
+  await row('新增说明.txt').click()
+  await el('.inspector pre').filter({hasText:'首次写入'}).waitFor()
+  const id=await row('新增说明.txt').getAttribute('data-file')
+  assert(id)
+  fs.writeFileSync(live,'再次修改后的内容')
+  await el('.inspector pre').filter({hasText:'再次修改后的内容'}).waitFor()
+  fs.renameSync(live,renamed)
+  await row('重命名.txt').waitFor()
+  assert.equal(await row('重命名.txt').getAttribute('data-file'),id)
+  await row('新增说明.txt').waitFor({state:'hidden'})
+  fs.renameSync(renamed,path.join(src,'已移出.txt'))
+  await row('重命名.txt').waitFor({state:'hidden'})
+  const tree=path.join(dst,'外部新增目录')
+  fs.mkdirSync(tree)
+  await dir('外部新增目录').waitFor()
+  fs.renameSync(tree,path.join(dst,'空目录改名'))
+  await dir('空目录改名').waitFor()
+  await dir('外部新增目录').waitFor({state:'hidden'})
+  console.log('PASS live file add/edit/rename/move-out and empty folder add/rename')
+  await stop()
+  await open()
+  await row('数据说明.txt').waitFor()
+  await row('项目材料.txt').waitFor()
+  await dir('空目录改名').waitFor()
+  console.log('PASS persisted after restart')
+ }catch(e){
+  if(page){console.error((await el('body').innerText()).slice(-540));await page.screenshot({path:out+'drop-failure.png'})}
+  throw e
+ }
+}

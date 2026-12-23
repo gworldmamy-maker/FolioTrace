@@ -1,0 +1,13 @@
+[
+  "FolioTrace.exe",
+  "WebView2Loader.dll",
+  "runtime/FolioPreview.exe",
+  "runtime/FolioUpdate.exe",
+  "runtime/LICENSES.txt",
+  "runtime/NODE-LICENSE.txt",
+  "runtime/RUST-LICENSES.txt",
+  "runtime/mcp.cjs",
+  "runtime/node.exe",
+  "runtime/office-worker.cjs",
+  "runtime/service.cjs"
+]

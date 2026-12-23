@@ -1,0 +1,6 @@
+import './bridge'
+import {mount} from 'svelte'
+import App from './App.svelte'
+import './style.css'
+import './finish.css'
+mount(App,{target:document.getElementById('app')!})

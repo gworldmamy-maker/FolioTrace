@@ -1,0 +1,40 @@
+{
+  "name": "xuye",
+  "version": "1.6.1",
+  "description": "FolioTrace · 本地项目资料管理器",
+  "scripts": {
+    "build": "vite build",
+    "start": "node launch.cjs",
+    "test": "node tests/check.cjs",
+    "pack": "pwsh -NoProfile -File build.ps1",
+    "installer": "pwsh -NoProfile -File installer.ps1",
+    "release:local": "npm run pack && npm run installer && node scripts/release.cjs",
+    "ui": "node tests/ui.cjs"
+  },
+  "keywords": [],
+  "author": "FolioTrace contributors",
+  "repository": "github:gworldmamy-maker/FolioTrace",
+  "license": "MIT",
+  "type": "commonjs",
+  "devDependencies": {
+    "@e965/xlsx": "0.20.3",
+    "@lucide/svelte": "^1.94.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@napi-rs/canvas": "0.1.100",
+    "@sveltejs/vite-plugin-svelte": "^6.2.4",
+    "cfb": "1.2.2",
+    "dompurify": "3.5.2",
+    "esbuild": "0.28.2",
+    "fflate": "0.8.4",
+    "image-size": "^2.4.0",
+    "mammoth": "1.13.1",
+    "markdown-it": "15.2.0",
+    "pdfjs-dist": "^5.7.284",
+    "playwright-core": "^1.66.1",
+    "svelte": "^5.63.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8",
+    "word-extractor": "1.0.4",
+    "zod": "^4.6.7"
+  }
+}
