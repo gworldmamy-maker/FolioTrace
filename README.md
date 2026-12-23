@@ -2,7 +2,7 @@
 
 **把本地文件、项目历程和交付版本放在一起。** FolioTrace 是一款 Windows 桌面应用。关联已有文件夹，就能在原有目录上整理资料、画流程图、记录关键决策，回看某次汇报用过的文件。
 
-[下载 Windows x64 安装版](https://github.com/gworldmamy-maker/FolioTrace/releases/download/v1.7.0/FolioTrace-1.7.0-setup.exe) · [下载免安装版](https://github.com/gworldmamy-maker/FolioTrace/releases/download/v1.7.0/FolioTrace-1.7.0-windows-x64.zip) · [最新发布](https://github.com/gworldmamy-maker/FolioTrace/releases/latest) · [使用指南](docs/使用指南.md) · [接入 AI Agent](docs/Agent接入.md)
+[下载 Windows x64 安装版](https://github.com/gworldmamy-maker/FolioTrace/releases/download/v1.7.1/FolioTrace-1.7.1-setup.exe) · [下载免安装版](https://github.com/gworldmamy-maker/FolioTrace/releases/download/v1.7.1/FolioTrace-1.7.1-windows-x64.zip) · [最新发布](https://github.com/gworldmamy-maker/FolioTrace/releases/latest) · [使用指南](docs/使用指南.md) · [接入 AI Agent](docs/Agent接入.md)
 
 ![项目首页，可按分类展开项目，查看置顶项目、当前阶段与最近进展](docs/images/projects.png)
 

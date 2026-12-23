@@ -18,6 +18,12 @@ module.exports=async({start,stop,sleep,out})=>{
  await hit('查看指令、命令和配置')
  await p.locator('[aria-label="接入方式"]').selectOption({label:'通用 JSON'})
  const cfg=JSON.parse(await p.locator('[aria-label="接入内容"]').inputValue()).mcpServers.foliotrace
+ await p.locator('[aria-label="接入方式"]').selectOption({label:'Codex 直接控制配置'})
+ const config=await p.locator('[aria-label="接入内容"]').inputValue()
+ const fields=Object.fromEntries(config.split('\n').slice(1).map(line=>{const i=line.indexOf(' = ');return [line.slice(0,i),JSON.parse(line.slice(i+3))]}))
+ const {default_tools_approval_mode,...stdio}=fields
+ assert.equal(default_tools_approval_mode,'approve')
+ assert.deepEqual(stdio,cfg)
  await client.connect(new StdioClientTransport({...cfg,env:{...process.env,FOLIOTRACE_TEST_DIR:db}}))
  const tools=(await client.listTools()).tools
  assert.equal(tools.length,Object.keys(require('../desktop/operations.cjs')).length);assert(!tools.some(t=>t.name.includes('plan')))
