@@ -5,7 +5,8 @@ fs.copyFileSync(path.join(process.env.CARGO_TARGET_DIR||'src-tauri/target','rele
 fs.copyFileSync(process.execPath,rt+'/node.exe')
 fs.copyFileSync('third-party/NODE-LICENSE.txt',rt+'/NODE-LICENSE.txt')
 const service=require('esbuild').buildSync({entryPoints:['desktop/service.cjs'],metafile:true,bundle:true,platform:'node',target:'node24',outfile:rt+'/service.cjs'})
-const mcp=require('esbuild').buildSync({entryPoints:['desktop/mcp.cjs'],bundle:true,platform:'node',target:'node24',outfile:rt+'/mcp.cjs',metafile:true})
+const define={FOLIOTRACE_PLUGIN_FILES:JSON.stringify(require('./desktop/codex-plugin.cjs').templates())}
+const mcp=require('esbuild').buildSync({entryPoints:['desktop/mcp.cjs'],bundle:true,define,platform:'node',target:'node24',outfile:rt+'/mcp.cjs',metafile:true})
 const worker=require('esbuild').buildSync({entryPoints:['desktop/office-worker.cjs'],bundle:true,platform:'node',target:'node24',outfile:rt+'/office-worker.cjs',metafile:true})
 require('child_process').execFileSync('pwsh',['-NoProfile','-File','native-preview/build.ps1','-OutFile',path.resolve(rt,'FolioPreview.exe')],{windowsHide:true,stdio:'inherit'})
 const packages=new Set(Object.keys({...service.metafile.inputs,...worker.metafile.inputs,...mcp.metafile.inputs}).map(n=>n.match(/^node_modules\/((?:@[^/]+\/)?[^/]+)\//)?.[1]).filter(Boolean))

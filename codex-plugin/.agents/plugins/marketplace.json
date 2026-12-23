@@ -1,0 +1,10 @@
+{
+  "name": "foliotrace-local",
+  "interface": { "displayName": "FolioTrace" },
+  "plugins": [{
+    "name": "foliotrace",
+    "source": { "source": "local", "path": "./plugins/foliotrace" },
+    "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+    "category": "Productivity"
+  }]
+}

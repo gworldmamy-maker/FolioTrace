@@ -1,0 +1,6 @@
+interface:
+  display_name: "FolioTrace"
+  short_description: "管理本地项目与资料，绘制和检查可编辑的研究过程图"
+  default_prompt: "请用 $foliotrace 查看当前项目并梳理最近的工作。"
+  icon_small: "../../assets/icon.svg"
+  brand_color: "#FA4924"

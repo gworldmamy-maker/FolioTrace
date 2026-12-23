@@ -1,0 +1,27 @@
+{
+  "name": "foliotrace",
+  "version": "1.8.0",
+  "description": "管理本机 FolioTrace 项目、查阅资料、梳理研究过程并绘制可编辑画布。",
+  "author": { "name": "FolioTrace contributors" },
+  "repository": "https://github.com/gworldmamy-maker/FolioTrace",
+  "license": "MIT",
+  "keywords": ["FolioTrace", "资料库", "画布", "MCP"],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "FolioTrace",
+    "shortDescription": "在桌面资料库里查找文件、整理项目和绘制研究图",
+    "longDescription": "连接本机正在运行的 FolioTrace。查阅项目资料和版本，绘制研究过程图，并通过画布截图检查结果。在应用的「AI 与 MCP」中开启或断开直接控制。",
+    "developerName": "FolioTrace contributors",
+    "category": "Productivity",
+    "capabilities": ["Interactive", "Read", "Write"],
+    "defaultPrompt": [
+      "列出 FolioTrace 里的项目和最近的工作。",
+      "帮我梳理当前项目的研究过程，标注资料来源。",
+      "检查当前画布中的遮挡和连线方向，先给出建议。"
+    ],
+    "brandColor": "#FA4924",
+    "composerIcon": "./assets/icon.svg",
+    "logo": "./assets/icon.svg"
+  }
+}

@@ -1,3 +1,7 @@
+if(process.argv[2]==='--install-codex-plugin'){
+ try{console.log(JSON.stringify(require('./codex-plugin.cjs').install(),null,2))}
+ catch(e){console.error(e.message);process.exitCode=1}
+}else{
 const {McpServer}=require('@modelcontextprotocol/sdk/server/mcp.js')
 const {StdioServerTransport}=require('@modelcontextprotocol/sdk/server/stdio.js')
 const ops=require('./operations.cjs'),{request}=require('./control.cjs'),path=require('node:path')
@@ -16,3 +20,4 @@ for(const [key,op] of Object.entries(ops)){
  })
 }
 server.connect(new StdioServerTransport()).catch(e=>{console.error(e.message);process.exitCode=1})
+}

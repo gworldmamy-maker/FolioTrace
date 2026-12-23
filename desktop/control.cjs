@@ -1,6 +1,17 @@
 const fs=require('node:fs'),path=require('node:path'),net=require('node:net'),{randomUUID}=require('node:crypto')
 const ops=require('./operations.cjs')
 const address=base=>path.join(base,'foliotrace-session.json')
+function connection(node=process.execPath,server=path.resolve(__dirname,'mcp.cjs')){
+ const quote=s=>"'"+s.replaceAll("'","''")+"'"
+ const installCommand='& '+quote(node)+' '+quote(server)+' --install-codex-plugin'
+ const prompt=[
+  '请为当前 Windows 用户安装或更新随 FolioTrace 提供的 Codex 插件。请在本机 PowerShell 执行以下一行命令，使用软件自带的运行环境和插件包。',
+  installCommand,
+  '请检查返回的插件 ID foliotrace@foliotrace-local、版本、启用状态和 MCP 路径匹配结果。保留已有 MCP 配置和审批规则，不要重复注册或自动放宽权限。',
+  '如果已加载工具，请只调用 foliotrace_status 确认连接。否则请说明如何在新会话输入 @FolioTrace 并验证连接。请勿自行退出 Codex 或操作我的资料。'
+ ].join('\n')
+ return {node,server,installCommand,prompt}
+}
 function request(base,key,input){
  return new Promise((resolve,reject)=>{
   let session
@@ -81,8 +92,8 @@ function host(lib,base,report,failed){
   try{if(JSON.parse(fs.readFileSync(file,'utf8')).enabled===true)set(true).catch(e=>startup=e.message)}catch{}
  }
  process.on('exit',stop)
- return {set,settings:()=>({enabled,error:startup,node:process.execPath,server:path.resolve(__dirname,'mcp.cjs')}),
+ return {set,settings:()=>({enabled,error:startup,...connection()}),
   valid:token=>enabled&&waiting?.token===token&&waiting.scope===epoch,
   finish:(token,value,error)=>{if(waiting?.token===token)waiting.finish(value,error)}}
 }
-module.exports={request,host}
+module.exports={request,host,connection}

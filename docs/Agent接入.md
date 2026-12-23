@@ -1,6 +1,20 @@
-# FolioTrace 1.7 · 操作运行中的桌面应用
+# 用 Agent 操作运行中的 FolioTrace
 
-在设置 → AI 与 MCP 开启一次直接控制。首次接入时复制指令给 Agent，或使用同页的 Codex 命令、通用 JSON。客户端注册名为 foliotrace。以后直接调用已加载的工具，连续绘图、截图和修改共用一个 MCP 客户端。已注册但工具不可见时重新加载 MCP。移动程序目录后核对路径。
+## 安装 Codex 插件
+
+1. 使用支持本地插件的 Windows 版 Codex，确保本机有支持 `codex plugin add` 的 Codex CLI。在 FolioTrace 的「设置 → AI 与 MCP」开启直接控制。
+2. 点击「复制给 Agent」，在本机 Codex 中粘贴并发送。指令包含按当前程序位置生成的 PowerShell 命令，安装器和插件都已随应用打包。也可展开「查看指令、命令和配置」，选择「Codex 插件安装命令」手动执行。安装不要求上传资料库。
+3. 看到安装和启用成功后，在新会话输入 `@FolioTrace`，选中插件并发送“检查连接并列出项目”。若未出现候选，重启 Codex。应用中的「检测连接」检查本机工具，插件安装状态请在 Codex 中查看。
+
+这是 FolioTrace 项目随软件分发的本地插件。安装器会在当前用户的 `CODEX_HOME`（通常是 `%USERPROFILE%\.codex`）下生成 `foliotrace-marketplace`，通过 Codex CLI 安装 `foliotrace@foliotrace-local`。它使用当前程序目录的运行环境，保留已有审批规则。安装版和免安装版都可重复执行。移动程序或需要更新插件时，重新复制指令即可。
+
+- **检查安装**。在 PowerShell 运行 `codex plugin list --marketplace foliotrace-local --json`，核对版本和 `enabled`。确保 Agent 与桌面端使用相同的 Windows 用户和 Codex 配置目录。
+- **连接了旧路径**。手动注册的同名 MCP 会优先生效。若安装结果中 `runtimeMatches` 为 `false`，请运行 `codex mcp get foliotrace --json` 在本机核对路径。如需继续使用原审批规则，将已有 `[mcp_servers.foliotrace]` 中的 command 和 args 更新为应用「通用 JSON」中的对应路径。请勿重复添加同名段。
+- **移除插件**。运行 `codex plugin remove foliotrace@foliotrace-local`。单独注册过的 MCP 仍会保留。需要立即停止控制时，在 FolioTrace 中断开直接控制。
+
+## 单独接入 MCP
+
+其他客户端可复制同页的「通用 JSON」。只需 MCP 的 Codex 用户可选择「Codex 命令」。已使用插件时无需再次注册。连续绘图、截图和修改可以共用一个 MCP 客户端。
 
 若希望 Codex 自动允许 FolioTrace 的所有操作，在接入方式里选择“Codex 直接控制配置”，把配置合并到 Codex 的 config.toml。已有 `[mcp_servers.foliotrace]` 时只需在该段设置 `default_tools_approval_mode = "approve"`，再重新加载。此设置包括修改磁盘原件，只影响这个服务。可在 FolioTrace 随时断开控制。客户端管理策略及单项工具配置仍然有效。终端脚本执行确认由客户端单独管理。
 

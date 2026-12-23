@@ -2,7 +2,7 @@
 
 **把本地文件、项目历程和交付版本放在一起。** FolioTrace 是一款 Windows 桌面应用。关联已有文件夹，就能在原有目录上整理资料、画流程图、记录关键决策，回看某次汇报用过的文件。
 
-[下载 Windows x64 安装版](https://github.com/gworldmamy-maker/FolioTrace/releases/download/v1.7.2/FolioTrace-1.7.2-setup.exe) · [下载免安装版](https://github.com/gworldmamy-maker/FolioTrace/releases/download/v1.7.2/FolioTrace-1.7.2-windows-x64.zip) · [最新发布](https://github.com/gworldmamy-maker/FolioTrace/releases/latest) · [使用指南](docs/使用指南.md) · [接入 AI Agent](docs/Agent接入.md)
+[下载 Windows x64 安装版](https://github.com/gworldmamy-maker/FolioTrace/releases/download/v1.8.0/FolioTrace-1.8.0-setup.exe) · [下载免安装版](https://github.com/gworldmamy-maker/FolioTrace/releases/download/v1.8.0/FolioTrace-1.8.0-windows-x64.zip) · [最新发布](https://github.com/gworldmamy-maker/FolioTrace/releases/latest) · [使用指南](docs/使用指南.md) · [接入 AI Agent](docs/Agent接入.md)
 
 ![项目首页，可按分类展开项目，查看置顶项目、当前阶段与最近进展](docs/images/projects.png)
 
@@ -42,7 +42,11 @@
 
 ## 用 AI Agent 操作项目
 
-打开「设置 → AI 与 MCP」，开启直接控制，点击「复制指令」发给支持 MCP 的 Agent。保持应用运行，便可在窗口中查看变化和操作记录。例如可以让 Agent 执行下面的任务。
+**在 Codex 里使用 `@FolioTrace`**。安装版和免安装版都带有 FolioTrace 的本地 Codex 插件、操作技能和 MCP 服务。请使用支持本地插件的 Windows 版 Codex 和 CLI。
+
+1. 在「设置 → AI 与 MCP」开启直接控制，保持 FolioTrace 运行。
+2. 点击「复制给 Agent」，粘贴到本机 Codex 并发送。按提示允许安装，等待它核对插件状态。无需另装 Node.js 或编辑配置文件。
+3. 在新会话里输入 `@FolioTrace`，从候选里选中插件，再说明任务。若候选未刷新，请重启 Codex。其他 MCP 客户端可在同一设置页展开配置并选择「通用 JSON」。
 
 > 打开海岸观测站，按月份把潮位数据、处理脚本和报告连到一张新画布上。保留文件原来的位置。
 
