@@ -2,7 +2,7 @@ const fs=require('node:fs'),path=require('node:path'),{spawn}=require('node:chil
 const root=fs.mkdtempSync(path.join(__dirname,'switch-')),base=path.join(root,'initial')
 let next=0,worker,lines,location
 function start(){
- worker=spawn(process.execPath,['--no-warnings','release/FolioTrace-'+require('../package.json').version+'/runtime/service.cjs'],{env:{...process.env,XUYE_TEST_DIR:base},windowsHide:true})
+ worker=spawn(process.execPath,['--no-warnings','release/FolioTrace-'+require('../package.json').version+'/runtime/service.cjs'],{env:{...process.env,FOLIOTRACE_TEST_DIR:base},windowsHide:true})
  lines=require('node:readline').createInterface({input:worker.stdout})[Symbol.asyncIterator]()
 }
 async function stop(){worker.stdin.end();await once(worker,'exit')}
@@ -31,6 +31,20 @@ async function run(){
  const x=await call('load')
  assert.equal(x.dir,target);assert.equal(x.libraries.length,2)
  }
+ const dest=path.join(root,'迁移测试')
+ fs.mkdirSync(dest)
+ location=dest
+ const target=await call('chooseLocation')
+ assert.equal(target,path.join(dest,'FolioTrace'))
+ await assert.rejects(call('moveLibrary',root))
+ const moved=await call('moveLibrary',target)
+ assert.equal(moved.directory,target)
+ await stop();start()
+ const info=await call('libraryInfo')
+ assert.equal(info.directory,target)
+ assert.equal(info.active,path.join(target,path.basename(result.target)))
+ assert.equal(info.libraries.length,2)
+ console.log('PASS migration of active recovery and original library')
  console.log('PASS recovery after decline, restart and repeated switches, unknown directory rejected')
 }
 run().catch(e=>{console.error(e);process.exitCode=1}).finally(stop)

@@ -48,13 +48,14 @@ async function run(){
     fs.cpSync(dist,dir,{recursive:true})
     const js=path.join(dir,'runtime/service.cjs')
     const original=fs.readFileSync(js,'utf8')
-    const marker='isolated: !!process.env.XUYE_TEST_DIR'
+    const marker='isolated: !!process.env.FOLIOTRACE_TEST_DIR'
     assert.ok(original.includes(marker))
     // Only this isolated copy emulates an older version and a loopback release server.
     fs.writeFileSync(js,original.replace(marker,marker+", current:'1.5.2', get:async(url,signal)=>fetch('http://127.0.0.1:"+server.address().port+"/'+url.split('/').pop(),{signal})"))
   }
   fs.writeFileSync(path.join(dir,'保留.txt'),'untouched')
-  const child=spawn(exe,[],{cwd:dir,windowsHide:true,env:{...process.env,XUYE_TEST_DIR:db,WEBVIEW2_USER_DATA_FOLDER:db+'-webview',WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-address=127.0.0.1 --remote-debugging-port='+port+' --disable-background-networking'}})
+  const previousTestDir=installed&&Number(oldVersion.split('.')[1])<7?{XUYE_TEST_DIR:db}:{}
+  const child=spawn(exe,[],{cwd:dir,windowsHide:true,env:{...process.env,...previousTestDir,FOLIOTRACE_TEST_DIR:db,WEBVIEW2_USER_DATA_FOLDER:db+'-webview',WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-address=127.0.0.1 --remote-debugging-port='+port+' --disable-background-networking'}})
   const exited=new Promise(resolve=>child.once('exit',resolve))
   let {browser,page}=await connect()
   const panel=page.locator('[aria-label="软件更新"]')

@@ -21,7 +21,7 @@ foreach($path in $paths){
 }
 
 Add-Type -AssemblyName System.Windows.Forms
-if(-not ('XuyeOleDrop' -as [type])){
+if(-not ('FolioTraceOleDrop' -as [type])){
  Add-Type -TypeDefinition @'
 using System;
 using System.Diagnostics;
@@ -37,7 +37,7 @@ public interface IDropSource {
 }
 
 [ComVisible(true), ClassInterface(ClassInterfaceType.None)]
-public sealed class XuyeOleDrop : IDropSource {
+public sealed class FolioTraceOleDrop : IDropSource {
     const int Drop=0x40100, Cancel=0x40101, DefaultCursor=0x40102;
     const uint Copy=1;
     const string AppName="FolioTrace";
@@ -77,7 +77,7 @@ public sealed class XuyeOleDrop : IDropSource {
     string reason;
     bool moved;
 
-    XuyeOleDrop(Process process,int x,int y){
+    FolioTraceOleDrop(Process process,int x,int y){
         owner=process;
         root=GetForegroundWindow();
         var cls=new StringBuilder(160);
@@ -85,7 +85,7 @@ public sealed class XuyeOleDrop : IDropSource {
         GetClassName(root,cls,cls.Capacity);
         GetWindowText(root,title,title.Capacity);
         if(!IsOwner() || cls.ToString()!="Tauri Window" || !title.ToString().StartsWith(AppName,StringComparison.Ordinal))
-            throw new InvalidOperationException("The supplied Xuye test window is not in front.");
+            throw new InvalidOperationException("The supplied FolioTrace test window is not in front.");
         client=new Point{X=x,Y=y};
         screen=ScreenPoint();
         hit=WindowFromPoint(screen);
@@ -154,8 +154,8 @@ public sealed class XuyeOleDrop : IDropSource {
             }
             if(hr<0)Marshal.ThrowExceptionForHR(hr);
             if(hr!=Drop || (effect & Copy)==0)
-                throw new InvalidOperationException(reason ?? "OLE drop was not accepted by Xuye.");
-            return String.Format("OLE copy accepted by Xuye PID {0} at client ({1},{2}), {3} ms",
+                throw new InvalidOperationException(reason ?? "OLE drop was not accepted by FolioTrace.");
+            return String.Format("OLE copy accepted by FolioTrace PID {0} at client ({1},{2}), {3} ms",
                 owner.Id,client.X,client.Y,clock.ElapsedMilliseconds);
         }finally{
             if(!moved && GetCursorPos(out now) && now.Same(screen))SetCursorPos(original.X,original.Y);
@@ -164,15 +164,15 @@ public sealed class XuyeOleDrop : IDropSource {
 
     public static string Run(Process process,int x,int y,IDataObject data){
         string name=process.ProcessName;
-        if(name!=AppName && !String.Equals(name,"xuye",StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Not an Xuye test executable.");
+        if(name!=AppName && !String.Equals(name,"foliotrace",StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Not an FolioTrace test executable.");
         IntPtr old=SetThreadDpiAwarenessContext(new IntPtr(-4));
         if(old==IntPtr.Zero)old=SetThreadDpiAwarenessContext(new IntPtr(-3));
         if(old==IntPtr.Zero)throw new InvalidOperationException("Physical pixel mode unavailable.");
         try {
             int hr=OleInitialize(IntPtr.Zero);
             if(hr<0)Marshal.ThrowExceptionForHR(hr);
-            try {return new XuyeOleDrop(process,x,y).Perform(data);}
+            try {return new FolioTraceOleDrop(process,x,y).Perform(data);}
             finally {OleUninitialize();}
         }finally{SetThreadDpiAwarenessContext(old);}
     }
@@ -188,10 +188,10 @@ try {
  $workspace=[IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))+'\'
  $exe=$owner.MainModule.FileName
  if(!$exe.StartsWith($workspace,[StringComparison]::OrdinalIgnoreCase) -and
-    (!$env:XUYE_UI_EXE -or $exe -ne [IO.Path]::GetFullPath($env:XUYE_UI_EXE))){
-  throw 'Expected the workspace build or the exact XUYE_UI_EXE test executable.'
+    (!$env:FOLIOTRACE_UI_EXE -or $exe -ne [IO.Path]::GetFullPath($env:FOLIOTRACE_UI_EXE))){
+  throw 'Expected the workspace build or the exact FOLIOTRACE_UI_EXE test executable.'
  }
- [XuyeOleDrop]::Run($owner,$X,$Y,$data)
+ [FolioTraceOleDrop]::Run($owner,$X,$Y,$data)
 }finally{
  $owner.Dispose()
 }

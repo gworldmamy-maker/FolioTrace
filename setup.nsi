@@ -17,7 +17,7 @@ BrandingText "FolioTrace   ${VERSION}"
 !define MUI_ABORTWARNING
 !define MUI_FINISHPAGE_RUN "$INSTDIR\FolioTrace.exe"
 !define MUI_WELCOMEPAGE_TITLE "安装FolioTrace"
-!define MUI_WELCOMEPAGE_TEXT "下一步可选择安装位置。安装后会为当前用户创建桌面和开始菜单快捷方式。$\r$\n$\r$\n需要 Windows 10/11 x64 和 Microsoft Edge WebView2 运行时。$\r$\n$\r$\n本地资料库位于 %LOCALAPPDATA%\Xuye，卸载时保留。更新前请退出正在运行的FolioTrace。"
+!define MUI_WELCOMEPAGE_TEXT "下一步可选择安装位置。安装后会为当前用户创建桌面和开始菜单快捷方式。$\r$\n$\r$\n需要 Windows 10/11 x64 和 Microsoft Edge WebView2 运行时。$\r$\n$\r$\n本地资料库默认位于 %LOCALAPPDATA%\FolioTrace，卸载时保留。更新前请退出正在运行的FolioTrace。"
 !insertmacro MUI_PAGE_WELCOME
 !define MUI_DIRECTORYPAGE_TEXT_TOP "可直接编辑下方路径，或点击「浏览」选择安装文件夹。升级时建议沿用原安装位置。更改程序位置不会迁移本地资料库。"
 !define MUI_DIRECTORYPAGE_TEXT_DESTINATION "安装文件夹"
@@ -58,7 +58,7 @@ Function .onInit
     SetErrorLevel 2
     Abort
    ${EndIf}
-   StrCpy $INSTDIR "$TEMP\Xuye-Extract"
+   StrCpy $INSTDIR "$TEMP\FolioTrace-Extract"
   ${EndIf}
  ${EndIf}
  ClearErrors
@@ -74,7 +74,7 @@ Function CheckDestination
  ; NSIS GetFullPathName may return an empty string for a new nested folder.
  StrCpy $0 "$INSTDIR"
  StrCmp $0 "" conflict
- StrCmp $0 "$LOCALAPPDATA\Xuye" conflict
+ StrCmp $0 "$LOCALAPPDATA\FolioTrace" conflict
  ${If} $PreviousDir != ""
  ${AndIf} $0 == "$PreviousDir"
   StrCmp $ExtractOnly 1 conflict

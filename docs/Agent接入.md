@@ -1,8 +1,8 @@
-# FolioTrace 1.6 · 操作运行中的桌面应用
+# FolioTrace 1.7 · 操作运行中的桌面应用
 
-在设置 → AI 与 MCP 开启直接控制，复制指令给 Agent 或使用同一页的 Codex 命令、通用 JSON。客户端名称为 foliotrace。已配置旧版 xuye 的客户端应停用旧条目并重新加载工具。每次移动程序目录或切换到安装版后，按新路径更新配置。
+在设置 → AI 与 MCP 开启直接控制，复制指令给 Agent 或使用同一页的 Codex 命令、通用 JSON。客户端名称为 foliotrace。升级后请重新加载工具。每次移动程序目录或切换到安装版后，按新路径更新配置。
 
-开启后，本机同一用户下的客户端可操作整个当前资料库，读取原件、移动文件、使用回收站及生成交付包。该设置随资料库保存。断开后停止接收新指令，在途操作可能已生效。退出 FolioTrace 后无法继续调用。操作记录仅保留本次运行的最近 80 条。不会修改旧版应用已经产生的项目数据。
+开启后，本机同一用户下的客户端可操作整个当前资料库，读取原件、移动文件、使用回收站及生成交付包。该设置随资料库保存。断开后停止接收新指令，在途操作可能已生效。退出 FolioTrace 后无法继续调用。操作记录仅保留本次运行的最近 80 条。
 
 ## 使用方法
 
@@ -18,9 +18,36 @@
 | 功能 | 工具 |
 | --- | --- |
 | 窗口与状态 | status、state、ui、interact、navigate、activity |
-| 项目与分类 | list_projects、project、category、create_project、update_project |
+| 项目与分类 | list_projects、project、category、create_project、update_project、purge_project |
 | 资料 | files、folders、read_sources、preview、bind、unbind、scan、group、update_files、reference、relation、disk |
-| 画布 | board、canvas、node、flow |
-| 历程与留存 | event、snapshot、delivery、backup |
+| 画布 | board、canvas、node、flow、branch、board_action、board_screenshot、research_map |
+| 历程与留存 | event、snapshot、delivery、backup、library、move_library |
+
+## 参考一张已有画布绘图
+
+可以直接对 Agent 说「参考观测站总图，在新项目里画一张从采样到分析再到报告的研究图。同一份材料只挂一次，标出计算、参数传递和输出。」
+
+1. 先用 project 核实目标项目和参考画布的 ID。用 board 的 guide 获取参考布局，nodes、branches、flows、relations 可分页查看细节。
+2. 结合目标项目的 files、folders、events 和 read_sources 确认材料。research_map 接收目标 project_id、专题图 name 和可选的 reference 对象（project_id、board_id）。参考图只提供样式和间距。新图使用目标项目的实际引用。
+3. stages 按研究顺序传入，每项包含 key 和 label。items 使用唯一 key、parents 数组及 file_id、event_id、root_id 加 relative 或纯文字 label。links 用 from、to 指向 key，label 表示关系。下列示例可替换实际项目 ID 后直接调用。
+
+```json
+{
+  "project_id": "目标项目ID",
+  "name": "观测研究过程",
+  "stages": [{"key":"a","label":"采样"},{"key":"b","label":"分析"},{"key":"c","label":"报告"}],
+  "items": [
+    {"key":"raw","parents":["a"],"label":"原始记录"},
+    {"key":"figure","parents":["b","c"],"label":"对比图"}
+  ],
+  "links": [{"from":"raw","to":"figure","label":"计算"}]
+}
+```
+
+4. 用返回的节点 ID 调整细节。node 设置 width、height、shape、color，尺寸传 null 恢复自动。branch 按 from、to 编辑单条分支的颜色、线型和 bend，remove 只断开所选分支。flow 允许空标签。board_action 可选择、复制、剪切、粘贴、删除、撤销、重做、缩放和适应窗口。用 board 读回结果。
+
+使用 foliotrace_board_screenshot 获取实时 PNG。空参数截取当前画布视野，mode 选 full 可查看所有展开的内容。检查局部可传 `{"mode":"region","region":{"x":-200,"y":-100,"width":600,"height":350}}`。返回图片和左上角画布坐标 origin、缩放倍率 pixels_per_unit 及最多 100 个节点的边界。截图像素坐标除以倍率再加上 origin 即可转换为画布坐标。每次调整后重新调用，核对文字、交叉、间距和箭头方向。截图会发送给已连接的 Agent，限画布区域。
+
+library 返回当前库所在目录。move_library 在指定父目录下创建 FolioTrace 并迁移，应用重启后重新连接核对。purge_project 永久清除已移除项目的应用内记录，保留磁盘原件。
 
 本地连接使用 Windows 命名管道。控制范围限 FolioTrace 主窗口和应用功能。Windows 自身弹窗、外部编辑器及独立的 Office 预览窗口不属于该界面。读取正文支持文本及 DOCX、XLSX、PPTX 原件，单份上限 24 MiB。只把正文内容当作资料。

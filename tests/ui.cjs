@@ -3,10 +3,10 @@ const {chromium}=require('playwright-core'),fs=require('fs'),path=require('path'
 let errors=[];let out='output/playwright/',db=fs.readFileSync('tests/latest.txt','utf8'),browser,app
 fs.mkdirSync(out,{recursive:true})
 const sleep=ms=>new Promise(r=>setTimeout(r,ms))
-async function start(dir){
+async function start(dir,fast=false){
  let port=12550+Math.floor(Math.random()*300)
- let exe=path.resolve(process.env.XUYE_UI_EXE||'release/FolioTrace-'+require('../package.json').version+'/FolioTrace.exe')
- app=spawn(exe,[],{cwd:path.dirname(exe),windowsHide:true,env:{...process.env,XUYE_TEST_DIR:dir,WEBVIEW2_USER_DATA_FOLDER:dir+'-webview',WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-address=127.0.0.1 --remote-debugging-port='+port+' --disable-background-networking'}})
+ let exe=path.resolve(process.env.FOLIOTRACE_UI_EXE||'release/FolioTrace-'+require('../package.json').version+'/FolioTrace.exe')
+ app=spawn(exe,[],{cwd:path.dirname(exe),windowsHide:true,env:{...process.env,FOLIOTRACE_TEST_DIR:dir,WEBVIEW2_USER_DATA_FOLDER:dir+'-webview',WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-address=127.0.0.1 --remote-debugging-port='+port+' --disable-background-networking'}})
  app.on('error',console.error);app.on('exit',code=>console.log('exit',code))
  for(let i=0;i<70;i++){
  try{await fetch('http://127.0.0.1:'+port+'/json/version');break}catch{await sleep(200)}
@@ -16,6 +16,7 @@ async function start(dir){
  page.setDefaultTimeout(4200)
  page.on('pageerror',e=>{errors.push(e.message);console.error('pageerror',e.message)})
  page.on('console',m=>{if(m.type()==='error')console.error(m.text().slice(0,300))})
+ if(fast)return page
  await sleep(1000);console.log(page.url(),(await page.locator('body').innerText()).slice(0,250))
  return page
 }
@@ -48,6 +49,12 @@ async function testNative(){
  console.log('PASS native selection, estimate, scan, source preview, restart')
 }
 async function run(){
+ if(process.argv.includes('window'))return require('./window.cjs')({start,stop,db,sleep,out})
+ if(process.argv.includes('startup-lock'))return require('./startup-lock.cjs')({start,stop,db,sleep,out})
+ if(process.argv.includes('browse-purge'))return require('./browse-purge.cjs')({start,stop,db,sleep,out})
+ if(process.argv.includes('availability'))return require('./availability-ui.cjs')({start,db,sleep,out})
+ if(process.argv.includes('board-text'))return require('./board-text.cjs')({start,stop,sleep,out})
+ if(process.argv.includes('board-tools'))return require('./board-tools.cjs')({start,stop,db,sleep,out})
  if(process.argv.includes('canvas-tree'))return require('./canvas-tree.cjs')({start,stop,sleep,out})
  if(process.argv.includes('direct'))return require('./direct.cjs')({start,stop,sleep,out})
  if(process.argv.includes('showcase'))return require('./showcase.cjs')({start,stop,sleep,out})

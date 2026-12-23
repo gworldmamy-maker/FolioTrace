@@ -29,7 +29,6 @@ import {base} from './lib'
    }
   }
   for(const file of files){
-   if(file.status==='失联'&&byRoot.get(file.root)?.r.folder)continue
    let parent=byRoot.get(file.root)
    if(!parent)continue
    if(!parent.children){parent.file=file;leaves.set(file.id,parent);continue}

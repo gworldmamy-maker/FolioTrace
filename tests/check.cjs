@@ -18,7 +18,7 @@ async function check(){
  for(let i=0;i<10;i++){ctx.beginPath();ctx.moveTo(50,32+i*40);ctx.lineTo(750,32+i*40);ctx.stroke()}
  for(let j=0;j<2;j++){ctx.strokeStyle=j?'#d59047':'#0a766d';ctx.lineWidth=4;ctx.beginPath();for(let x=50;x<750;x++){let t=(x-50)/100;ctx.lineTo(x,215-170*Math.exp(-(j?.48:.32)*t)*Math.sin(3.2*t+j*.12))}ctx.stroke()}
  files.push(add('工程样例/图件/曲线对比.png',pic.toBuffer('image/png')))
- const doc=new (require('@napi-rs/canvas').PDFDocument)();let page=doc.beginPage(400,500);page.fillText('Xuye test',80,90);doc.endPage();files.push(add('工程样例/评审/设计说明.pdf',doc.close()))
+ const doc=new (require('@napi-rs/canvas').PDFDocument)();let page=doc.beginPage(400,500);page.fillText('FolioTrace test',80,90);doc.endPage();files.push(add('工程样例/评审/设计说明.pdf',doc.close()))
  let hashes=await Promise.all(files.map(x=>digest(x)))
  let [p,q,w]=lib.data.projects=['海风 工程课题','海岸生态论文','个人网站'].map((name,i)=>{
  let a=create(i,lib.data.cats[i].id,name);a.stage=['评审','返修','上线'][i];a.pin=true;a.boards=[board('项目总图',name,a.groups)];a.visited=Date.now()-i*86400000
@@ -73,8 +73,8 @@ async function check(){
  let renamed=path.join(src,'汇报','修改后的文件名.pptx')
  fs.renameSync(ppt.p,renamed)
  await lib.scan(p.id,{},noop)
- let check=await lib.map(p.id,null,renamed,ppt.id);assert(check.matches[0].duplicate)
- lib.remap(check.token,[ppt.id]);assert.equal(lib.file(ppt.id).p,renamed)
+ assert.equal(lib.file(ppt.id).p,renamed);assert.equal(lib.list().length,all.length+2)
+ assert.equal(lib.list().find(x=>x.pid===p.id&&x.id===ppt.id).pin,true)
  assert.equal(fs.readFileSync(lib.resolve(ppt.id,v1.id),'utf8'),'PPT V1')
  fs.renameSync(renamed,ppt.p)
  let back=await lib.map(p.id,null,ppt.p,ppt.id);lib.remap(back.token,[ppt.id])

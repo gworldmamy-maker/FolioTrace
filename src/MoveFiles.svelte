@@ -2,12 +2,12 @@
  import {call,base} from './lib'
  import Icon from './Icon.svelte'
  import {onMount} from 'svelte'
- export let p,pf,directories,draft,close,notify,move,refreshFolders
- let root=draft.root||p.roots.find(x=>x.folder)?.id||'',prefix=draft.prefix||'',query='',name='',creating=false,loading=false,review,err='',seq=0
- $: options=folders(root,directories,pf,p.roots)
+ export let p,roots,pf,directories,draft,close,notify,move,refreshFolders
+ let root=draft.root||roots.find(x=>x.folder)?.id||'',prefix=draft.prefix||'',query='',name='',creating=false,loading=false,review,err='',seq=0
+ $: options=folders(root,directories,pf)
  $: results=options.filter(x=>!query||x.toLowerCase().includes(query.toLowerCase()))
- $: target=p.roots.find(x=>x.id===root)
- function folders(root,dirs,files,roots){
+ $: target=roots.find(x=>x.id===root)
+ function folders(root,dirs,files){
  const names=new Set(['',...(dirs[root]||[])])
  for(const x of files)if(x.root===root&&x.rel.includes('\\'))names.add(x.rel.slice(0,x.rel.lastIndexOf('\\')))
  for(const dir of names){
@@ -39,7 +39,7 @@
 {#if !root}
  <p>请先用项目顶部的「关联资料」添加目标目录，再移动原件。</p>
 {:else if !review}
- <div class="row"><select aria-label="目标根目录" class="grow" disabled={loading} value={root} onchange={e=>{choose(e.target.value,'');query=''}}>{#each p.roots.filter(x=>x.folder) as r}<option value={r.id}>{r.p}</option>{/each}</select><input placeholder="搜索目标文件夹" bind:value={query}/></div>
+ <div class="row"><select aria-label="目标根目录" class="grow" disabled={loading} value={root} onchange={e=>{choose(e.target.value,'');query=''}}>{#each roots.filter(x=>x.folder) as r}<option value={r.id}>{r.p}</option>{/each}</select><input placeholder="搜索目标文件夹" bind:value={query}/></div>
  <div class="targets">
  {#each results.slice(0,300) as path}
  <button class="quiet" class:active={path===prefix} disabled={loading} onclick={()=>choose(root,path)} title={path||target?.p}>

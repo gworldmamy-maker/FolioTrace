@@ -2,7 +2,7 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),asse
 const {Catalog,uid}=require('../desktop/catalog.cjs')
 const moves=require('../desktop/moves.cjs'),explorer=require('../desktop/explorer.cjs')
 async function test(){
- const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'xuye-explorer-'))
+ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'foliotrace-explorer-'))
  const a=(name='')=>path.join(tmp,'A',name),b=(name='')=>path.join(tmp,'B',name)
  const db=path.join(tmp,'db'),outside=path.join(tmp,'outside'),bin=path.join(tmp,'bin')
  const pid=uid(),shared=uid(),linked=uid()
@@ -116,7 +116,7 @@ async function test(){
  console.log('PASS interrupted native rename repaired on restart without repeating disk operations')
  }finally{
  lib?.close()
- if(path.dirname(tmp)===path.resolve(os.tmpdir())&&path.basename(tmp).startsWith('xuye-explorer-'))fs.rmSync(tmp,{recursive:true,force:true})
+ if(path.dirname(tmp)===path.resolve(os.tmpdir())&&path.basename(tmp).startsWith('foliotrace-explorer-'))fs.rmSync(tmp,{recursive:true,force:true})
  }
 }
 test().catch(e=>{console.error(e);process.exitCode=1})

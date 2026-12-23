@@ -5,17 +5,29 @@ const explorer=require('./explorer.cjs')
 const moves=require('./moves.cjs')
 const agent=require('./agent.cjs')
 const {imageSize}=require('image-size')
-const base=path.resolve(process.env.XUYE_TEST_DIR||path.join(process.env.LOCALAPPDATA,'Xuye'))
-fs.mkdirSync(base,{recursive:true})
+const storage=require('./storage.cjs')
+const home=path.resolve(process.env.FOLIOTRACE_TEST_DIR||path.join(process.env.LOCALAPPDATA,'FolioTrace'))
+fs.mkdirSync(home,{recursive:true})
+let base,pointer,libraryIndex,opening,updates,migrating=false,switched=false
+async function ready(){
+ if(lib)return
+ if(!opening)opening=storage.initialize(home,!!process.env.FOLIOTRACE_TEST_DIR).then(root=>{
+  base=root
+  pointer=path.join(base,'active.txt')
+  libraryIndex=path.join(base,'libraries.json')
+  libraries.add(base)
+  updates??=require('./updates.cjs').updater(home,report,{isolated:!!process.env.FOLIOTRACE_TEST_DIR})
+  openLibrary()
+ }).finally(()=>opening=null)
+ return opening
+}
 
 let next=0,callbacks=new Map()
 function send(v){process.stdout.write(JSON.stringify(v)+'\n')}
 function native(native,options={}){let nativeId=++next;return new Promise(resolve=>{callbacks.set(nativeId,resolve);send({native,nativeId,...options})})}
 const shell={openPath:async path=>(await native('open',{path}))?'':'系统未能打开此文件，请检查文件关联。',showItemInFolder:p=>require('child_process').execFile(path.join(process.env.SystemRoot,'explorer.exe'),['/select,',p],{windowsHide:true},()=>{})}
-let lib,job,selected=new Set(),initError
-const pointer=path.join(base,'active.txt')
-const libraryIndex=path.join(base,'libraries.json')
-const libraries=new Set([base])
+let lib,job,selected=new Set(),control,live
+const libraries=new Set()
 function available(target){
  return typeof target==='string' && (target===base || (path.dirname(target)===base && path.basename(target).startsWith('恢复-'))) &&
  fs.existsSync(path.join(target,'catalog.sqlite')) && !fs.lstatSync(target).isSymbolicLink()
@@ -26,15 +38,22 @@ function rememberLibrary(target){
  fs.writeFileSync(libraryIndex+'.tmp',JSON.stringify([...libraries]))
  fs.renameSync(libraryIndex+'.tmp',libraryIndex)
 }
-try{
+function openLibrary(){
+ if(lib)return
  let active=fs.existsSync(pointer)?fs.readFileSync(pointer,'utf8'):base
  if(!inside(active,base)||!fs.existsSync(active))throw Error('找不到指定的资料库')
- lib=new Catalog(active,base);moves.init(lib);explorer.init(lib)
+ const candidate=new Catalog(active,base)
+ try{
+ moves.init(candidate);explorer.init(candidate)
  libraries.add(active)
  if(fs.existsSync(libraryIndex)){
    try{for(const target of JSON.parse(fs.readFileSync(libraryIndex,'utf8')))if(available(target))libraries.add(target)}catch{}
  }
-}catch(e){initError=e.message}
+ live=require('./live.cjs').observe(candidate,report,()=>!!job)
+ control=require('./control.cjs').host(candidate,home,report)
+ lib=candidate
+ }catch(e){candidate.close();throw e}
+}
 let suppliedPaths
 async function pick(folder,multi=false,title='选择资料'){if(suppliedPaths&&control.valid(suppliedPaths.token)){const {paths}=suppliedPaths;suppliedPaths=null;return multi?paths:paths.slice(0,1)}return native('dialog',{folder,multi,title})}
 async function select(paths){
@@ -71,7 +90,7 @@ async function task(fn){
  live.interrupt();job={cancel:false}
  try{return await fn(job)}finally{job=null}
 }
-const control=lib&&require('./control.cjs').host(lib,base,report,initError)
+
 function testAgent(){
  return new Promise((resolve,reject)=>{
  const proc=require('node:child_process').spawn(process.execPath,[path.resolve(__dirname,'mcp.cjs')],{windowsHide:true,stdio:['pipe','pipe','ignore']})
@@ -100,17 +119,36 @@ function testAgent(){
  }
  }catch{end('MCP 响应无效')}
  })
- request('initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'xuye-test',version:'1.3.0'}},1)
+ request('initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'foliotrace-test',version:'1.3.0'}},1)
  })
 }
-const live=require('./live.cjs').observe(lib,report,()=>!!job)
+
 function inProject(pid,p){
  return !inside(p,lib.base)&&lib.project(pid).roots.some(r=>r.folder&&inside(p,r.p)&&path.relative(r.p,p)!=='')
 }
-const updates=require('./updates.cjs').updater(base,report,{isolated:!!process.env.XUYE_TEST_DIR})
+let chosenLocation
+function destination(parent){
+ if(typeof parent!=='string'||!path.isAbsolute(parent))throw Error('请选择本地文件夹')
+ return path.join(parent,'FolioTrace')
+}
+async function relocate(target){
+ if(job||migrating||lib.unresolvedMoves)throw Error('请先完成当前任务和文件移动')
+ migrating=true
+ try{
+  const result=await task(j=>storage.migrate(home,base,target,j,report,lib))
+  switched=true
+  live.stop()
+  setTimeout(()=>native('restart'),650)
+  return result
+ }finally{migrating=false}
+}
 let updating=false
 const actions={
- updateStatus:updates.status,updateCheck:updates.check,updateAuto:updates.configure,
+ updateStatus:()=>updates.status(),updateCheck:()=>updates.check(),updateAuto:on=>updates.configure(on),
+ libraryInfo:()=>({directory:base,active:lib.dir,libraries:[...libraries]}),
+ chooseLocation:async()=>{const [parent]=await pick(true,false,'选择资料库的存放位置');chosenLocation=parent?destination(parent):null;return chosenLocation},
+ moveLibrary:target=>{if(!target||target!==chosenLocation)throw Error('请重新选择位置');return relocate(target)},
+ agentMoveLibrary:(token,parent)=>{if(!control.valid(token))throw Error('控制已断开');return relocate(destination(parent))},
  updateInstall:async()=>{
    if(job||updating)throw Error('请等待当前任务结束')
    updating=true
@@ -118,6 +156,18 @@ const actions={
    catch(e){updating=false;throw e}
  },
  operate:(pid,op,sources,root,prefix,name)=>task(()=>explorer.operate(lib,pid,op,sources,root,prefix,name,native)),
+ dragOut:async(pid,paths)=>{
+   const pr=lib.project(pid)
+   if(pr.removed||!Array.isArray(paths)||!paths.length||paths.length>500)throw Error('请选择 1 至 500 项原件')
+   for(const p of paths){
+     if(typeof p!=='string'||!path.isAbsolute(p)||path.resolve(p)!==p||inside(p,lib.base)||inside(lib.base,p)||
+       !(inProject(pid,p)||pr.roots.some(r=>!r.folder&&r.p===p)))throw Error('请从当前项目拖出文件或子目录')
+   }
+   await Promise.all(paths.map(p=>safe(p)))
+   const result=await native('dragOut',{paths})
+   if(result?.error)throw Error(result.error)
+   return result===true
+ },
  clipWrite:async(pid,paths,cut)=>{
  if(!Array.isArray(paths)||!paths.length||paths.some(p=>!inProject(pid,p)))throw Error('请选择项目文件夹内的原件')
  for(const p of paths)await safe(p)
@@ -131,12 +181,17 @@ const actions={
  return {entries,cut:result.cut,internal:entries.every(x=>inProject(pid,x.p))}
  },
  watch:pid=>live.start(pid),
+ purgeProject:pid=>task(()=>require('./purge.cjs').purgeProject(lib,pid)),
  detach:(pid,id)=>task(()=>{
    const result=lib.detach(pid,id)
    live.stop()
    return result
  }),
- directories:()=>moves.folders(lib),
+ directories:()=>{
+  const result=moves.folders(lib)
+  for(const id of lib.unavailable)result[id]=null
+  return result
+ },
  planImport:(pid,root,prefix,sources)=>task(j=>imports.plan(lib,pid,root,prefix,sources,selected,j,report)),
  importFiles:token=>task(j=>imports.commit(lib,token,j,report,native)),
  makeFolder:(...args)=>task(()=>moves.createFolder(lib,...args)),
@@ -152,6 +207,7 @@ const actions={
  agentBackup:(token,dir,inc)=>{if(!control.valid(token))throw Error('控制已断开');return task(j=>lib.backup(dir,inc,j,report))},
  agentDelivery:(token,dir,...args)=>{if(!control.valid(token))throw Error('控制已断开');return task(j=>lib.deliver(dir,...args,j,report))},
  load:()=>({data:lib.data,unresolvedMoves:lib.unresolvedMoves,versions:lib.versions(),dir:lib.dir,base,libraries:[...libraries],free:fs.statfsSync(lib.dir).bavail*fs.statfsSync(lib.dir).bsize}),
+ checkRoots:()=>lib.checkRoots(),
  files:async(check=false)=>{if(check)await lib.checkRoots();return lib.list()},
  save:d=>{authorized(d.projects.flatMap(p=>p.roots));lib.save(d)},
  removeGroup:(pid,name)=>lib.renameGroup(pid,name,null),renameGroup:(...args)=>lib.renameGroup(...args),info:(...args)=>lib.info(...args),reference:(...args)=>lib.reference(...args),
@@ -218,9 +274,13 @@ require('readline').createInterface({input:process.stdin}).on('line',async line=
  let {nativeId,out,id,key,args,dropId}=JSON.parse(line)
  if(nativeId){callbacks.get(nativeId)?.(out);callbacks.delete(nativeId);return}
  try{
- if(initError)throw Error(initError)
  if(updating)throw Error('正在重启更新')
  if(!Object.hasOwn(actions,key))throw Error('无效请求')
+ await ready()
+ if((migrating||switched)&&!['cancel','agentFinish','agentCheck','agentPaths'].includes(key))throw Error('资料库正在切换')
  send({id,dropId,value:await actions[key](...args)})
- }catch(e){send({id,dropId,error:e.message})}
-}).on('close',()=>{live.stop();lib?.close();process.exit(0)})
+ }catch(e){
+  const locked=[5,6].includes(e.errcode&255)||/database (?:table |schema )?is locked/i.test(e.message)
+  send({id,dropId,error:locked?'资料库正忙，请稍后重试':e.message})
+ }
+}).on('close',()=>{live?.stop();lib?.close();process.exit(0)})

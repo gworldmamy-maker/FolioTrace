@@ -12,10 +12,10 @@ module.exports=async({start,db,sleep,out})=>{
  'if(native==="clipboardRead")return clip;'
  ].join('\n'))
  require('esbuild').buildSync({stdin:{contents:service,resolveDir:path.resolve('desktop')},bundle:true,platform:'node',outfile:path.join(test,'runtime/service.cjs')})
- process.env.XUYE_UI_EXE=path.join(test,'FolioTrace.exe')
+ process.env.FOLIOTRACE_UI_EXE=path.join(test,'FolioTrace.exe')
  const page=await start(db)
  page.setDefaultTimeout(8000)
- const el=s=>page.locator(s),dir=n=>el('[data-dir]').filter({hasText:n}).first()
+ const el=s=>page.locator(s),dir=n=>el('.dirRow[data-dir]').filter({hasText:n}).first()
  const hit=(s,n)=>el(s).getByText(n,{exact:true}).first().click()
  const menu=n=>hit('.commandMenu',n),ok=()=>hit('.dialog','确定')
  const shot=async name=>{await sleep(260);await page.screenshot({path:out+name+'.png'})}

@@ -1,4 +1,27 @@
 /* Native-size controls and appearance */
+.shell.libraryStartup{display:grid;place-items:center;height:100vh;text-align:center;color:var(--ink)}
+.libraryStartup section{max-width:390px;padding:32px}
+.libraryStartup .wordmark{display:flex;align-items:center;justify-content:center;gap:14px;font-size:29px;font-weight:600;letter-spacing:-1px}
+.wordmark img{border-radius:12px;box-shadow:0 3px 10px #103b3b1f}
+.launchProgress{height:3px;width:136px;border-radius:3px;margin:26px auto 0;overflow:hidden;background:var(--line)}
+.launchProgress:before{content:"";display:block;width:46%;height:100%;background:var(--accent);border-radius:inherit;animation:launchSweep 1.2s ease-in-out infinite alternate}
+@keyframes launchSweep{from{transform:translateX(-15%)}to{transform:translateX(135%)}}
+.shell header.desktop{padding-right:150px}
+header.desktop>.grow{min-width:54px}
+header.desktop>b{max-width:min(26vw,350px)}
+header.desktop .search{flex-shrink:1;min-width:145px;width:clamp(175px,22vw,335px)}
+.shell .rail .brand{height:60px;margin:0 0 12px}
+@media(max-width:1140px){
+ header.desktop .search kbd{display:none}
+ header.desktop .search{width:174px}
+ header.desktop .agentPulse span{display:none}
+}
+@media(max-width:980px){
+ header.desktop .search{width:34px;min-width:34px;justify-content:center;padding:0}
+ header.desktop .search span{display:none}
+}
+.libraryStartup p{color:var(--muted);line-height:1.7;overflow-wrap:anywhere}
+.libraryStartup section button{margin:18px auto 0}
 body{font-family:"Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 .shell{
  --bg:#f5f6f9;--panel:#fff;--rail:#e9ecf1;--ink:#202329;--muted:#606672;--rule:#dee2e9;
@@ -154,7 +177,14 @@ kbd{background:var(--glass);border-color:var(--line);border-radius:5px}
 .commandMenu .menuTitle{font-size:12px;font-weight:500;color:var(--muted);padding:6px 10px 8px}
 .shell .commandMenu button{height:34px;border-radius:8px;gap:12px;padding:0 10px;color:var(--ink);justify-content:flex-start}
 .shell .commandMenu button:focus-visible{outline:none;background:var(--sel);color:var(--accent)}
-.shell .commandMenu button.danger{color:#c33744}
+.project:not(.list) .removedActions{margin-top:12px;border-top:1px solid var(--line);padding-top:10px;justify-content:space-between}
+ .shell .removedActions button{height:30px;padding:0 9px;font-size:13px}
+ .shell button.purge{color:#bb313d}
+ .dark button.purge{color:#ff929b}
+ .shell button.purge:hover{background:color-mix(in srgb,#dc3545 10%,transparent)}
+ .shell .dialog button.purgeConfirm{color:white;background:#bd303c;border-color:#b02b37}
+ .shell .dialog button.purgeConfirm:hover{background:#a32331}
+ .shell .commandMenu button.danger{color:#c33744}
 .dark .commandMenu button.danger{color:#ff929b}
 .commandMenu hr{width:auto;border:0;border-top:1px solid var(--rule);margin:5px 8px}
 .shell .project .summary .row:first-child{gap:3px}

@@ -1,9 +1,10 @@
 <script>
+ import {available} from './availability.mjs'
  import Icon from './Icon.svelte'
  import {onMount} from 'svelte'
  export let entries=[]
  export let pf=[]
- export let inspect,go,boards,openBoard,focusEvent
+ export let inspect,boards,openBoard,focusEvent
  let open=(entries.find(r=>r.steps.some(s=>s.id===focusEvent))||entries[0])?.id
  onMount(()=>{if(focusEvent)document.getElementById('study-'+focusEvent)?.scrollIntoView({block:'center'})})
  $: byId=new Map(pf.map(file=>[file.id,file]))
@@ -32,8 +33,8 @@
  <div class="evidence"><b>来源 · {items.length}</b>
  {#each items as source}
  {@const f=byId.get(source.file_id)}
- <button class="quiet source" disabled={!f} title={(f?.rel||source.relative)+(source.locator?' · '+source.locator:'')} onclick={()=>f&&(f.status?go(f.pid,1,f.id):inspect({...f,citation:source.locator}))}>
- <Icon name={f?.status?'Link2Off':'FileText'} size={15}/><span>{source.name||f?.alias||f?.name||source.relative}</span><small>{step.dateSourceId===source.file_id?'日期依据 · ':''}{roles[source.role]||source.role}{source.locator?' · '+source.locator:''}</small>
+ <button class="quiet source" disabled={!f} title={(f?.rel||source.relative)+(source.locator?' · '+source.locator:'')} onclick={()=>f&&(inspect({...f,citation:source.locator}))}>
+ <Icon name={available(f)?'FileText':'Link2Off'} size={15}/><span>{source.name||f?.alias||f?.name||source.relative}</span>{#if f&&!available(f)}<small class="warn">找不到原件</small>{/if}<small>{step.dateSourceId===source.file_id?'日期依据 · ':''}{roles[source.role]||source.role}{source.locator?' · '+source.locator:''}</small>
  {#if source.note}<small>{source.note}</small>{/if}
  </button>
  {:else}<small>当前资料中未找到可引用证据</small>{/each}
@@ -46,7 +47,7 @@
  {@const to=study.steps.find(step=>step.id===flow.to)?.title||'未知阶段'}
  <article class="flow"><div>{from}<Icon name="ArrowRight" size={15}/><b>{flow.label}</b><Icon name="ArrowRight" size={15}/>{to}</div>
  <small>关系证据</small>{#each flow.evidence||[] as source}{@const f=byId.get(source.file_id)}
- <button class="quiet source" disabled={!f} title={source.relative+(source.locator?' · '+source.locator:'')} onclick={()=>f&&(f.status?go(f.pid,1,f.id):inspect({...f,citation:source.locator}))}><Icon name="FileText" size={14}/><span>{source.name||f?.alias||f?.name||source.relative}</span><small>{source.locator}</small></button>
+ <button class="quiet source" disabled={!f} title={source.relative+(source.locator?' · '+source.locator:'')} onclick={()=>f&&(inspect({...f,citation:source.locator}))}><Icon name="FileText" size={14}/><span>{source.name||f?.alias||f?.name||source.relative}</span>{#if f&&!available(f)}<small class="warn">找不到原件</small>{/if}<small>{source.locator}</small></button>
  {/each}</article>
  {:else}<small>尚未记录阶段之间的依据关系。</small>{/each}</div>
  </details>

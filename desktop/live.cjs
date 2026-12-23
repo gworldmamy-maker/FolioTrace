@@ -1,31 +1,33 @@
 const fs=require('node:fs'),path=require('node:path')
-const {inside,safe,meta,uid}=require('./catalog.cjs')
+const {inside,safe,meta}=require('./catalog.cjs')
+const {reconcile,absent}=require('./reconcile.cjs')
 const key=p=>path.resolve(p).toLowerCase()
 const missing=e=>['ENOENT','ENOTDIR'].includes(e.code)
-const temp=/^\.xuye-[\da-f-]{36}\.part$/i
+const temp=/^\.foliotrace-[\da-f-]{36}\.part$/i
 function observe(lib,report,busy){
  let current
  function stop(){
   if(!current)return
   clearTimeout(current.timer)
+  clearInterval(current.probe)
   current.job.cancel=true
-  for(const w of current.handles)w.close()
+  for(const w of current.handles.values())w.close()
   current=null
  }
  function interrupt(){if(current?.running)current.job.cancel=true}
  async function start(pid){
   stop()
   if(!pid)return false
-  const roots=lib.project(pid).roots.filter(r=>r.folder)
+  const roots=lib.project(pid).roots
   if(!roots.length)return false
-  const s=current={pid,roots,handles:[],job:{},queue:new Map(),running:false}
+  const s=current={pid,roots,handles:new Map(),job:{},queue:new Map(),running:false}
   const rules=lib.data.settings.ignore.split(/[,，\n]/).filter(x=>x.trim()).map(x=>new RegExp('^'+x.trim().split('*').map(v=>v.replace(/[.*+?^$(){}|[\]\\]/g,'\\$&')).join('.*')+'$','i'))
   function failed(){
    if(s===current&&!s.failed){s.failed=true;report({watchError:pid})}
   }
   function enqueue(r,name){
    if(s!==current)return
-   if(name&&name.split(path.sep).some(n=>temp.test(n)||rules.some(re=>re.test(n))))return
+   if(r.folder&&name&&name.split(path.sep).some(n=>temp.test(n)||rules.some(re=>re.test(n))))return
    const p=path.resolve(r.p,name||'')
    if(!inside(p,r.p)||inside(p,lib.base))return
    let list=s.queue.get(r)||new Set()
@@ -55,18 +57,42 @@ function observe(lib,report,busy){
     schedule()
    }
   }
-  for(const r of roots){
+  // A watch on a folder cannot reliably report movement of the root itself.
+  // Probe roots only, including individually linked files, without scanning subtrees.
+  const handles=s.handles,stamps=new Map()
+  async function probe(){
+   if(s.checking||s!==current||busy())return
+   s.checking=true
    try{
-    const stat=await safe(r.p)
-    if(s!==current)return false
-    if(!stat.isDirectory()||inside(r.p,lib.base))throw Error('目录不可用')
-    const w=fs.watch(r.p,{recursive:true,persistent:false},(_,name)=>enqueue(r,name))
-    w.on('error',failed)
-    s.handles.push(w)
-    enqueue(r,'')
-   }catch{failed()}
+    for(const r of roots){
+     let stat
+     try{stat=await safe(r.p)}catch{}
+     if(s!==current||busy())return
+     if(!stat||(r.folder?!stat.isDirectory():!stat.isFile())){
+      handles.get(r)?.close();handles.delete(r);stamps.delete(r)
+      if(!lib.unavailable.has(r.id)&&lib.markUnavailable(pid,r))report({changed:pid})
+      continue
+     }
+     const stamp=r.folder?meta(stat).fid:[stat.ino,stat.mtimeNs,stat.size].join(':')
+     if(stamps.get(r)===stamp&&(!lib.unavailable.has(r.id)||s.running||s.queue.has(r)))continue
+     stamps.set(r,stamp)
+     if(r.folder&&!inside(r.p,lib.base)){
+      handles.get(r)?.close()
+      try{
+       const w=fs.watch(r.p,{recursive:true,persistent:false},(_,name)=>enqueue(r,name))
+       w.on('error',()=>{if(handles.get(r)===w){stamps.delete(r);failed()}})
+       handles.set(r,w)
+      }catch{failed()}
+     }
+     enqueue(r,'')
+    }
+   }finally{s.checking=false}
   }
-  return !s.failed&&s===current
+  await probe()
+  if(s!==current)return false
+  s.probe=setInterval(()=>probe().catch(failed),3000)
+  s.probe.unref()
+  return !s.failed
  }
  return {start,stop,interrupt}
 }
@@ -87,8 +113,9 @@ async function collect(lib,batch,job){
     }else if(!e.message.startsWith('不跟随链接'))throw e
     continue
    }
-   function add(p,st){if(!found.has(key(p)))found.set(key(p),{p,r,...meta(st)})}
-   if(stat.isFile()){add(p,stat);continue}
+   function add(p,st){if(!found.has(key(p)))found.set(key(p),{p,r,...meta(st),single:st.nlink===1n})}
+   if(stat.isFile()){if(!r.folder||key(p)!==key(r.p))add(p,stat);continue}
+   if(!r.folder)continue
    if(!stat.isDirectory())continue
    done.push(p)
    const dirs=p===r.p?[]:[path.relative(r.p,p)]
@@ -101,12 +128,7 @@ async function collect(lib,batch,job){
 
 function apply(lib,s,{found,trees,lost}){
  const {db}=lib,{pid,roots}=s
- const byPath=db.prepare('SELECT * FROM files WHERE p=?')
- const byId=db.prepare('SELECT f.* FROM files f JOIN links l ON l.id=f.id WHERE f.fid=? AND l.pid=? AND l.hidden<2')
  const previous=db.prepare('SELECT f.* FROM files f JOIN links l ON l.id=f.id WHERE l.pid=? AND l.root=?')
- const put=db.prepare('INSERT INTO files VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET p=excluded.p,size=excluded.size,mtime=excluded.mtime,status=excluded.status')
- const link=require('./catalog.cjs').indexLink(db)
- const relink=db.prepare('UPDATE links SET root=?,rel=? WHERE pid=? AND id=?')
  const missingFile=db.prepare("UPDATE files SET status='失联' WHERE id=? AND status!='失联'")
  const protectedPaths=new Set(db.prepare('SELECT record FROM file_moves').all().flatMap(({record})=>{
   const a=JSON.parse(record);return [key(a.source),key(a.target)]
@@ -123,20 +145,7 @@ function apply(lib,s,{found,trees,lost}){
   const d=dirData.get(r.id)
   d.items=d.items.filter(rel=>!inside(path.join(r.p,rel),p)).concat(dirs)
  }
- const knownProjects=new Map(lib.data.projects.map(x=>[x.id,x]))
- const refs=db.prepare("SELECT pid,root FROM links WHERE id=? AND root!=''")
- function move(old,file){
-  const updates=[]
-  for(const ref of refs.all(old.id)){
-   const pr=knownProjects.get(ref.pid)
-   const r=pr?.roots.find(a=>a.id===ref.root&&a.folder&&inside(file.p,a.p))||pr?.roots.find(a=>a.folder&&inside(file.p,a.p))
-   if(!r)return false
-   updates.push([r.id,path.relative(r.p,file.p),ref.pid,old.id])
-  }
-  for(const row of updates)relink.run(...row)
-  return true
- }
- db.exec('CREATE INDEX IF NOT EXISTS file_identity ON files(fid)')
+ const record=reconcile(lib,pid,protectedPaths,found)
  lib.transaction(()=>{
   for(const [root,{before,items}] of dirData){
    const old=new Set(before)
@@ -144,26 +153,15 @@ function apply(lib,s,{found,trees,lost}){
    db.prepare('INSERT OR REPLACE INTO directories VALUES(?,?)').run(root,JSON.stringify(items))
    changed=true
   }
-  for(const [k,file] of found){
-   if(protectedPaths.has(k))continue
-   let old=byPath.get(file.p)
-   if(!old&&!file.fid.endsWith('-0')){
-    const matches=byId.all(file.fid,pid)
-    const a=matches[0]
-    if(matches.length===1&&!protectedPaths.has(key(a.p))&&!found.has(key(a.p))&&roots.some(r=>inside(a.p,r.p))&&!fs.existsSync(a.p)&&move(a,file))old=a
-   }
-   const id=old?.id||uid()
-   const status=old&&old.fid!==file.fid?'身份待核对':''
-   if(!old||old.p!==file.p||old.mtime!==file.mtime||old.size!==file.size||old.status!==status){
-    if(old&&old.p!==file.p&&key(old.p)===k)move(old,file)
-    put.run(id,file.p,file.size,file.mtime,file.fid,status);changed=true
-   }
-   if(link.run(pid,id,file.r.id,path.relative(file.r.p,file.p)).changes)changed=true
+  for(const file of found.values()){
+   if(record(file.p,file,file.r))changed=true
+   if(!file.r.folder&&lib.unavailable.delete(file.r.id))changed=true
   }
+  for(const {r,p} of trees)if(p===r.p&&lib.unavailable.delete(r.id))changed=true
   for(const [root,paths] of groups){
    for(const a of previous.all(pid,root)){
     if(found.has(key(a.p))||protectedPaths.has(key(a.p)))continue
-    if((lost.has(key(a.p))||paths.some(p=>inside(a.p,p)))&&!fs.existsSync(a.p)&&missingFile.run(a.id).changes)changed=true
+    if((lost.has(key(a.p))||paths.some(p=>inside(a.p,p)))&&absent(a.p)&&missingFile.run(a.id).changes)changed=true
    }
   }
  })

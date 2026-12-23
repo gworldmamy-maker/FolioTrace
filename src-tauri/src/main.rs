@@ -3,6 +3,7 @@ use std::{io::{BufRead, BufReader, Write},process::{Command,Stdio,ChildStdin},sy
 use tauri::{Manager,Emitter};
 use serde_json::{Value,json};
 mod clipboard;
+mod drag;
 mod recycle;
 
 type Pipe=Arc<Mutex<ChildStdin>>;
@@ -53,6 +54,11 @@ fn native(msg:Value,pipe:Pipe,handle:tauri::AppHandle){
  }
  },
  "open"=>{out=json!(open_file(msg["path"].as_str().unwrap_or("")))},
+ "dragOut"=>{
+ let paths=serde_json::from_value::<Vec<String>>(msg["paths"].clone()).unwrap_or_default();
+ let result=drag::begin(&handle,paths);
+ out=result.map(|copied|json!(copied)).unwrap_or_else(|error|json!({"error":error}));
+ },
  "clipboardRead" | "clipboardWrite" | "recycle"=>{
  let result=match msg["native"].as_str() {
  Some("clipboardRead")=>clipboard::read(),
@@ -72,7 +78,7 @@ fn native(msg:Value,pipe:Pipe,handle:tauri::AppHandle){
 }
 fn main(){
  let builder=tauri::Builder::default();
- let isolated=std::env::var_os("XUYE_TEST_DIR").is_some_and(|d|std::path::Path::new(&d).is_absolute());
+ let isolated=std::env::var_os("FOLIOTRACE_TEST_DIR").is_some_and(|d|std::path::Path::new(&d).is_absolute());
  let builder=if isolated{builder}else{builder.plugin(tauri_plugin_single_instance::init(|app,_,_|{if let Some(w)=app.get_webview_window("main"){let _=w.unminimize();let _=w.set_focus();}}))};
  builder.setup(|app|{
  let dir=std::env::current_exe()?.parent().unwrap().to_owned();
@@ -102,6 +108,7 @@ fn main(){
   use std::sync::atomic::{AtomicU64,Ordering};
   static NEXT_DROP:AtomicU64=AtomicU64::new(1);
   if let tauri::WindowEvent::DragDrop(event)=e{
+   if drag::active(){return}
    let drag=match event {
     DragDropEvent::Enter{paths,position,..}=>json!({"kind":"enter","x":position.x,"y":position.y,"count":paths.len()}),
     DragDropEvent::Over{position,..}=>json!({"kind":"over","x":position.x,"y":position.y}),

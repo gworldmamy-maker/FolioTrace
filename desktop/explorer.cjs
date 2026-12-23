@@ -3,7 +3,7 @@ const {safe,meta,inside,clean,uid}=require('./catalog.cjs')
 const {directory}=require('./moves.cjs')
 const key=p=>path.resolve(p).toLowerCase()
 const eq=(a,b)=>key(a)===key(b)
-const part=/^\.xuye-[\da-f-]{36}\.part$/i
+const part=/^\.foliotrace-[\da-f-]{36}\.part$/i
 const conflict='已有同名文件、文件夹或索引'
 const under=(p,parent)=>inside(p,parent)&&!eq(p,parent)
 function checkName(name){

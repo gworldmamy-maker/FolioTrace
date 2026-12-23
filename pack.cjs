@@ -1,7 +1,7 @@
 const fs=require('fs'),path=require('path')
 const dir='release/FolioTrace-'+require('./package.json').version,rt=dir+'/runtime'
 fs.mkdirSync(rt,{recursive:true})
-fs.copyFileSync(path.join(process.env.CARGO_TARGET_DIR||'src-tauri/target','release/xuye.exe'),dir+'/FolioTrace.exe')
+fs.copyFileSync(path.join(process.env.CARGO_TARGET_DIR||'src-tauri/target','release/foliotrace.exe'),dir+'/FolioTrace.exe')
 fs.copyFileSync(process.execPath,rt+'/node.exe')
 fs.copyFileSync('third-party/NODE-LICENSE.txt',rt+'/NODE-LICENSE.txt')
 const service=require('esbuild').buildSync({entryPoints:['desktop/service.cjs'],metafile:true,bundle:true,platform:'node',target:'node24',outfile:rt+'/service.cjs'})

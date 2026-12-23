@@ -1,6 +1,6 @@
 {
-  "name": "xuye",
-  "version": "1.6.1",
+  "name": "foliotrace",
+  "version": "1.7.0",
   "description": "FolioTrace · 本地项目资料管理器",
   "scripts": {
     "build": "vite build",

@@ -3,7 +3,16 @@ const {randomUUID:uid,createHash}=require('node:crypto')
 const {execFileSync}=require('node:child_process')
 const {pipeline}=require('node:stream/promises')
 const schema=1
-const drives=()=> process.platform==='win32'?execFileSync(path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe'),['-NoProfile','-NonInteractive','-Command',"[IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -in 'Fixed','Removable','CDRom','Ram' } | ForEach-Object { $_.Name.Substring(0,2) }"],{windowsHide:true,encoding:'utf8',timeout:15000}).toUpperCase().split(/\s+/):[]
+const driveArgs=()=>[path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe'),['-NoProfile','-NonInteractive','-Command',"[IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -in 'Fixed','Removable','CDRom','Ram' } | ForEach-Object { $_.Name.Substring(0,2) }"],{windowsHide:true,encoding:'utf8',timeout:15000}]
+const letters=s=>s.toUpperCase().split(/\s+/)
+const drives=()=>process.platform==='win32'?letters(execFileSync(...driveArgs())):[]
+let preparing
+async function prepareDrives(){
+ if(process.platform!=='win32'||local)return
+ preparing??=require('node:util').promisify(require('node:child_process').execFile)(...driveArgs())
+  .then(({stdout})=>{local??=letters(stdout)}).finally(()=>{preparing=null})
+ await preparing
+}
 let local
 function drive(p) {
  if(!path.isAbsolute(p)||process.platform==='win32'&&(!/^[a-z]:\\/i.test(p)||p.slice(2).includes(':')||!(local??=drives()).includes(p.slice(0,2).toUpperCase())))throw Error('仅支持本地磁盘，路径不可用 '+p)
@@ -11,6 +20,7 @@ function drive(p) {
 }
 function inside(p,dir){let r=path.relative(dir,p);return r===''||!(r==='..'||r.startsWith('..'+path.sep)||path.isAbsolute(r))}
 async function safe(p){
+ if(!local)await prepareDrives()
  p=drive(p)
  let s=path.parse(p).root,stat
  for(let part of p.slice(s.length).split(path.sep).filter(Boolean)){
@@ -56,13 +66,24 @@ class Catalog{
  constructor(dir,base=dir){
  this.dir=dir;this.base=base;this.vault=path.join(dir,'vault');this.temp=path.join(dir,'cache')
  for(let d of [dir,this.vault,this.temp])fs.mkdirSync(d,{recursive:true})
- for(let t of fs.readdirSync(this.temp))if(/^[\da-f-]{36}\.part$/.test(t))fs.rmSync(path.join(this.temp,t),{force:true})
  this.db=new DatabaseSync(path.join(dir,'catalog.sqlite'))
- this.db.exec("PRAGMA foreign_keys=ON;PRAGMA journal_mode=WAL;PRAGMA synchronous=FULL;")
- if(this.db.prepare('pragma user_version').get().user_version>schema)throw Error('请使用新版FolioTrace')
- this.db.exec('CREATE TABLE IF NOT EXISTS directories(root TEXT PRIMARY KEY,items TEXT);CREATE TABLE IF NOT EXISTS state(id INTEGER PRIMARY KEY, data TEXT NOT NULL); CREATE TABLE IF NOT EXISTS files(id TEXT PRIMARY KEY,p TEXT UNIQUE COLLATE NOCASE, size INTEGER,mtime INTEGER,fid TEXT,status TEXT); CREATE TABLE IF NOT EXISTS links(pid TEXT,id TEXT REFERENCES files(id),root TEXT,rel TEXT,info TEXT,hidden INTEGER DEFAULT 0,PRIMARY KEY(pid,id)); CREATE TABLE IF NOT EXISTS versions(id TEXT PRIMARY KEY,data TEXT NOT NULL); PRAGMA user_version=1;')
- this.data=JSON.parse(this.db.prepare('SELECT data FROM state WHERE id=1').get()?.data||'null')||defaults()
- this.save(this.data);this.pending=new Map()
+ try{
+ this.db.exec("PRAGMA busy_timeout=900;PRAGMA foreign_keys=ON;PRAGMA journal_mode=WAL;PRAGMA synchronous=FULL;")
+ // Take a short write reservation before reading state, so a previous instance
+ // finishing a sync cannot leave us with an out-of-date in-memory catalogue.
+ this.transaction(()=>{
+ const version=this.db.prepare('pragma user_version').get().user_version
+ if(version>schema)throw Error('请使用新版FolioTrace')
+ this.db.exec('CREATE TABLE IF NOT EXISTS directories(root TEXT PRIMARY KEY,items TEXT);CREATE TABLE IF NOT EXISTS state(id INTEGER PRIMARY KEY, data TEXT NOT NULL); CREATE TABLE IF NOT EXISTS files(id TEXT PRIMARY KEY,p TEXT UNIQUE COLLATE NOCASE, size INTEGER,mtime INTEGER,fid TEXT,status TEXT); CREATE TABLE IF NOT EXISTS links(pid TEXT,id TEXT REFERENCES files(id),root TEXT,rel TEXT,info TEXT,hidden INTEGER DEFAULT 0,PRIMARY KEY(pid,id)); CREATE TABLE IF NOT EXISTS versions(id TEXT PRIMARY KEY,data TEXT NOT NULL);')
+ if(version<schema)this.db.exec('PRAGMA user_version=1')
+ this.db.exec('CREATE INDEX IF NOT EXISTS file_identity ON files(fid);CREATE INDEX IF NOT EXISTS links_by_file ON links(id)')
+ const state=this.db.prepare('SELECT data FROM state WHERE id=1').get()
+ if(state)this.data=JSON.parse(state.data)
+ else this.save(defaults())
+ })
+ this.pending=new Map();this.unavailable=new Set()
+ for(let t of fs.readdirSync(this.temp))if(/^[\da-f-]{36}\.part$/.test(t))fs.rmSync(path.join(this.temp,t),{force:true})
+ }catch(e){this.db.close();throw e}
  }
  close(){this.db.close()}
  save(data){let json=JSON.stringify(data);this.db.prepare('INSERT OR REPLACE INTO state VALUES(1,?)').run(json);this.data=JSON.parse(json)}
@@ -163,7 +184,7 @@ class Catalog{
  try{
  for await(let entry of await f.opendir(d,{bufferSize:128})){
  check(job);let p=path.join(d,entry.name)
- if(/^\.xuye-[a-f0-9-]{36}\.part$/i.test(entry.name)||entry.isSymbolicLink()||inside(p,this.base)||inside(p,this.dir)||rules.some(r=>r.test(entry.name)))continue
+ if(/^\.foliotrace-[a-f0-9-]{36}\.part$/i.test(entry.name)||entry.isSymbolicLink()||inside(p,this.base)||inside(p,this.dir)||rules.some(r=>r.test(entry.name)))continue
  try{
  if(entry.isDirectory()){onFolder?.(path.relative(root.p,p));stack.push(p);continue}
  let s=await f.lstat(p,{bigint:true})
@@ -174,11 +195,28 @@ class Catalog{
  }
  return errors
  }
- async checkRoots(){
- for(let pr of this.data.projects.filter(a=>!a.removed))for(let r of pr.roots){
- try{await safe(r.p)}
- catch{this.db.prepare("UPDATE files SET status='离线' WHERE id IN (SELECT id FROM links WHERE pid=? AND root=?)").run(pr.id,r.id)}
+ markUnavailable(pid,r){
+ const changed=!this.unavailable.has(r.id)
+ this.unavailable.add(r.id)
+ const result=this.db.prepare("UPDATE files SET status='离线' WHERE status!='离线' AND id IN (SELECT id FROM links WHERE pid=? AND root=?)").run(pid,r.id)
+ return changed||!!result.changes
  }
+ async checkRoots(){
+ let changed=false
+ if(!local)await prepareDrives()
+ const initial=this.data
+ for(let pr of this.data.projects.filter(a=>!a.removed))for(let r of pr.roots){
+ try{
+ const stat=await safe(r.p)
+ if(r.folder?!stat.isDirectory():!stat.isFile())throw Error()
+ if(initial!==this.data)return changed
+ if(this.unavailable.delete(r.id))changed=true
+ }catch{
+ if(initial!==this.data)return changed
+ if(this.markUnavailable(pr.id,r))changed=true
+ }
+ }
+ return changed
  }
  async scan(pid,job,report,estimate=false,selected){
  const pending=estimate?[]:this.retryMoves?.()||[]
@@ -186,14 +224,10 @@ class Catalog{
  let roots=selected||this.project(pid).roots, count=0,errors=[],seen=new Set(),batch=[]
  for(const row of pending)if(row.refs.includes(pid)||roots.some(r=>inside(row.target,r.p)||inside(row.source,r.p)))errors.push('移动待核对，暂不重复索引 '+row.target+' · '+row.reason+'，处理后请重新扫描')
  local=drives()
- const get=this.db.prepare('SELECT id,fid,status FROM files WHERE p=?'),insert=this.db.prepare("INSERT INTO files VALUES(?,?,?,?,?,?) ON CONFLICT(p) DO UPDATE SET size=excluded.size,mtime=excluded.mtime,status=excluded.status"),link=indexLink(this.db)
+ const record=!estimate&&require('./reconcile.cjs').reconcile(this,pid,reserved,seen)
  const flush=()=>{
  if(!estimate)this.transaction(()=>{
- for(let [p,s,r] of batch){
- let a=get.get(p),id=a?.id||uid()
- insert.run(id,p,s.size,s.mtime,s.fid,a&&a.fid!==s.fid?'身份待核对':'')
- link.run(pid,id,r.id,r.folder?path.relative(r.p,p):path.basename(p))
- }
+ for(let [p,s,r] of batch)record(p,s,r)
  })
  batch=[];report({count,estimate})
  }
@@ -203,19 +237,21 @@ class Catalog{
  const directories=[]
  let err=await this.walk(r,this.data.settings.ignore,job,async(p,s)=>{
  let key=p.toLowerCase();if(seen.has(key)||reserved.has(key))return;seen.add(key)
- count++;batch.push([p,meta(s),r])
+ count++;batch.push([p,{...meta(s),single:s.nlink===1n},r])
  if(batch.length===250||count===25)flush()
  },dir=>directories.push(dir))
  flush();errors.push(...err)
  if(!estimate&&!err.length){
+ this.unavailable.delete(r.id)
  this.db.prepare('INSERT OR REPLACE INTO directories(root,items) VALUES(?,?)').run(r.id,JSON.stringify(directories))
  let old=this.db.prepare('SELECT f.* FROM files f JOIN links l ON f.id=l.id WHERE pid=? AND root=?').all(pid,r.id)
  let mark=this.db.prepare('UPDATE files SET status=? WHERE id=?')
  for(let a of old)if(!seen.has(a.p.toLowerCase())){check(job);try{await safe(a.p);if(a.status==='离线')mark.run('',a.id)}catch{mark.run('失联',a.id)}}
  }
  }catch(e){
- check(job);errors.push(r.p+' · '+e.message)
- if(!estimate)this.db.prepare("UPDATE files SET status='离线' WHERE id IN (SELECT id FROM links WHERE pid=? AND root=?)").run(pid,r.id)
+ check(job)
+ if(estimate||!['ENOENT','ENOTDIR'].includes(e.code))errors.push(r.p+' · '+e.message)
+ if(!estimate)this.markUnavailable(pid,r)
  }
  }
  return {count,errors}
@@ -265,7 +301,7 @@ class Catalog{
  }else this.db.prepare('UPDATE links SET rel=? WHERE pid=? AND id=?').run(a.rel,pid,a.id)
  }
  this.save(data)
- });this.pending.delete(token)
+ });if(root)this.unavailable.delete(root);this.pending.delete(token)
  }
 
 
@@ -394,4 +430,3 @@ class Catalog{
  }
 }
 module.exports={Catalog,indexLink,meta,safe,drive,inside,clean,uid,digest,copy,space}
-

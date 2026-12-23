@@ -4,7 +4,7 @@ const {directory,folders}=require('./moves.cjs')
 
 function check(job){if(job.cancel)throw Error('已取消导入')}
 function validName(name){
- if(!name||name!==clean(name)||/^\.xuye-[\da-f-]{36}\.part$/i.test(name))throw Error('不支持的名称 '+name)
+ if(!name||name!==clean(name)||/^\.foliotrace-[\da-f-]{36}\.part$/i.test(name))throw Error('不支持的名称 '+name)
 }
 function key(p){return path.resolve(p).toLowerCase()}
 async function existing(p){
@@ -133,7 +133,7 @@ async function commit(lib,token,job,report,native){
  for(const row of files){
  if(job.cancel)break
  const {src,dest}=row
- const parent=path.dirname(dest),tmp=path.join(parent,'.xuye-'+uid()+'.part')
+ const parent=path.dirname(dest),tmp=path.join(parent,'.foliotrace-'+uid()+'.part')
  let copied=false,owned=''
  try{
  const source=await safe(src)

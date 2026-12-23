@@ -3,7 +3,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
 const {Catalog,uid}=require('../desktop/catalog.cjs')
 const imports=require('../desktop/imports.cjs')
 const noop=()=>{}
-const temp=/^\.xuye-[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}\.part$/i
+const temp=/^\.foliotrace-[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}\.part$/i
 function put(file,value){
  fs.mkdirSync(path.dirname(file),{recursive:true})
  fs.writeFileSync(file,value)
@@ -20,7 +20,7 @@ function native(cmd,{source,target}){
  return true
 }
 async function run(){
- const fixture=fs.mkdtempSync(path.join(os.tmpdir(),'xuye-imports-'))
+ const fixture=fs.mkdtempSync(path.join(os.tmpdir(),'foliotrace-imports-'))
  const src=name=>path.join(fixture,'external',name)
  const dst=name=>path.join(fixture,'project','材料',name)
  const pid=uid()
@@ -140,7 +140,7 @@ async function run(){
  console.log('PASS changed source, native failure, equal-length corruption, cancellation and cleanup')
  }finally{
  lib?.close()
- if(path.dirname(fixture)===path.resolve(os.tmpdir())&&path.basename(fixture).startsWith('xuye-imports-'))fs.rmSync(fixture,{recursive:true,force:true})
+ if(path.dirname(fixture)===path.resolve(os.tmpdir())&&path.basename(fixture).startsWith('foliotrace-imports-'))fs.rmSync(fixture,{recursive:true,force:true})
  }
 }
 run().catch(e=>{console.error(e);process.exitCode=1})

@@ -9,13 +9,13 @@ $initial=Join-Path $testRoot 'initial'
 $target=Join-Path $testRoot '自选位置 中文测试\FolioTrace 应用'
 
 # NSIS uses standard dialog controls. Never drive the active desktop or a window by title.
-if(-not ('XuyeInstallDialog' -as [type])){
+if(-not ('FolioTraceInstallDialog' -as [type])){
  Add-Type -TypeDefinition @'
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
-public sealed class XuyeInstallDialog {
+public sealed class FolioTraceInstallDialog {
     delegate bool Enumerate(IntPtr hwnd, IntPtr data);
     [DllImport("user32.dll")] static extern bool EnumWindows(Enumerate cb, IntPtr data);
     [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, Enumerate cb, IntPtr data);
@@ -31,7 +31,7 @@ public sealed class XuyeInstallDialog {
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd,uint msg,IntPtr wParam,IntPtr lParam);
     readonly Process owner;
     IntPtr root;
-    public XuyeInstallDialog(Process process){owner=process;}
+    public FolioTraceInstallDialog(Process process){owner=process;}
     bool Own(IntPtr h){
         uint id;
         return h!=IntPtr.Zero && !owner.HasExited && GetWindowThreadProcessId(h,out id)!=0 && id==(uint)owner.Id;
@@ -110,7 +110,7 @@ public sealed class XuyeInstallDialog {
 '@
 }
 
-function Get-XuyeRegistration {
+function Get-FolioTraceRegistration {
  $key='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\FolioTrace'
  $state=[ordered]@{}
  if(Test-Path -LiteralPath $key){
@@ -123,7 +123,7 @@ function Get-XuyeRegistration {
  }
  return ($state | ConvertTo-Json -Compress)
 }
-function Wait-XuyePage([string]$page,[scriptblock]$check){
+function Wait-FolioTracePage([string]$page,[scriptblock]$check){
  $clock=[Diagnostics.Stopwatch]::StartNew()
  while($clock.Elapsed.TotalSeconds -lt $TimeoutSeconds){
   if($process.HasExited){throw "Installer exited early at $page ($($process.ExitCode))"}
@@ -133,18 +133,18 @@ function Wait-XuyePage([string]$page,[scriptblock]$check){
  throw "Timed out waiting for $page"
 }
 
-$before=Get-XuyeRegistration
+$before=Get-FolioTraceRegistration
 if(Test-Path -LiteralPath $testRoot){throw 'Test location must be unused'}
 $null=New-Item -ItemType Directory -Path $testRoot
 # /D must be the last NSIS argument, without quotes even for paths containing spaces.
 $process=Start-Process -FilePath $installer -ArgumentList "/EXTRACTONLY /D=$initial" -WindowStyle Hidden -PassThru
 try {
- $dialog=[XuyeInstallDialog]::new($process)
- Wait-XuyePage '欢迎页' {$dialog.Welcome()}
+ $dialog=[FolioTraceInstallDialog]::new($process)
+ Wait-FolioTracePage '欢迎页' {$dialog.Welcome()}
  $dialog.Next('下一步')
- Wait-XuyePage '安装位置与浏览按钮' {$dialog.Directory($initial)}
+ Wait-FolioTracePage '安装位置与浏览按钮' {$dialog.Directory($initial)}
  $dialog.SetPath($target)
- Wait-XuyePage '中文路径' {$dialog.Directory($target)}
+ Wait-FolioTracePage '中文路径' {$dialog.Directory($target)}
  if(Test-Path -LiteralPath $target){throw 'Unexpected existing destination'}
  $dialog.Next('安装')
  if(!$process.WaitForExit($TimeoutSeconds*1000)){throw ('Extraction did not close automatically '+$dialog.Describe())}
@@ -157,7 +157,7 @@ try {
   $actual=Join-Path $target $relative
   if((Get-FileHash -LiteralPath $item.FullName).Hash -ne (Get-FileHash -LiteralPath $actual).Hash){throw "Mismatch $relative"}
  }
- if((Get-XuyeRegistration) -ne $before){throw 'Unexpected changes to the registration or shortcuts'}
+ if((Get-FolioTraceRegistration) -ne $before){throw 'Unexpected changes to the registration or shortcuts'}
  Write-Output "Verified FolioTrace $version welcome, editable directory, browse button and $($files.Count) files at $target"
 }finally{
  if(!$process.HasExited){$process.Kill();$null=$process.WaitForExit(5000)}

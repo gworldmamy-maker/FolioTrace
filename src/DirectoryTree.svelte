@@ -7,7 +7,7 @@
  export let roots,pf,selected,activeDir,binding,rootMenu,fileMenu,browse,choose,activate,fileKey,notify
  export let directories={},jumpToken=0,dropKey='',moving=false,beginMove
  import {directoryIndex} from './directoryIndex.mjs'
- export let boardTree=null,query=''
+ export let boardTree=null,catalogue=null,query=''
  const rowHeight=31
  let viewport,scroll=0,height=240,searching=false,searchInput,cursor=''
  let expanded=new Set(roots.length===1&&roots[0].folder?[roots[0].id+':']:[])
@@ -37,7 +37,7 @@
   for(const root of tree.top)walk(root)
   return rows
  }
- $: tree=boardTree||directoryIndex(roots,pf,directories)
+ $: tree=boardTree||catalogue||directoryIndex(roots,pf,directories)
  $: hits=matches(tree,query.trim())
  $: rows=flatten(tree,expanded,hits,searchClosed)
  $: start=Math.max(0,Math.min(rows.length-1,Math.floor(scroll/rowHeight)-5))
@@ -197,7 +197,7 @@
   {#if n.children?.length}
   <button class="quiet dirToggle" class:opened tabindex="-1" title={(opened?'收起 ':'展开 ')+n.name} onclick={e=>{focusRow(e);open(n,!opened)}}><Icon name="ChevronRight" size={13}/></button>
   {:else}<span class="dirSpacer"></span>{/if}
-  <button class="quiet dirName" tabindex="-1" title={full+(n.file?.alias?'\n别名 · '+n.file.alias:'')+(n.file?.status?'\n'+n.file.status:'')} onclick={e=>{if(boardTree&&e.detail>1)return;focusRow(e);select(n)}} ondblclick={()=>{if(n.file&&!boardTree)activate(n.file)}}>
+  <button class="quiet dirName" tabindex="-1" title={full+(n.file?.alias?'\n别名 · '+n.file.alias:'')} onclick={e=>{if(boardTree&&e.detail>1)return;focusRow(e);select(n)}} ondblclick={()=>{if(n.file&&!boardTree)activate(n.file)}}>
    {#if directory}
    <svg class="folderGlyph" class:openGlyph={opened||dropKey===n.key} width="18" height="17" viewBox="0 0 22 20" aria-hidden="true">
     <path fill="var(--accent)" d="M1 4a2 2 0 0 1 2-2h5l2.6 2H18a2 2 0 0 1 2 2v9.4a2.6 2.6 0 0 1-2.6 2.6H3.6A2.6 2.6 0 0 1 1 15.4Z"/>
@@ -206,7 +206,7 @@
    </svg>
    {:else}<FileIcon name={n.name} size={16}/>{/if}
    <span class="ellipsis">{boardTree&&n.file?.alias||n.name}</span>
-   {#if directory}<small>{n.count}</small>{:else if n.file?.status}<span class="warn"><Icon name="Link2Off" size={12}/></span>{/if}
+   {#if directory}<small>{n.count}</small>{/if}
   </button>
  </div>
  {:else}
@@ -247,7 +247,7 @@
  .onBoard .dirName{cursor:grab;touch-action:none}
  .onBoard .dirName:active{cursor:grabbing}
  .dirRoot .dirName{font-weight:600}
- .dirName small,.dirName .warn{margin-left:auto;font-size:11px;font-weight:400;font-variant-numeric:tabular-nums}
+ .dirName small{margin-left:auto;font-size:11px;font-weight:400;font-variant-numeric:tabular-nums}
  .dirRow.active small{color:inherit}
  .noPaths,.addPath{font-size:13px;justify-content:flex-start;color:var(--muted)}
 </style>

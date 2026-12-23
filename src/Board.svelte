@@ -1,13 +1,19 @@
 <script>
+ import {available,missingOriginal} from './availability.mjs'
+ import {copyNodes,pasteNodes,canPasteNodes} from './boardClipboard.mjs'
+ import {boardScreenshot} from './boardScreenshot.mjs'
+ import {fitLabel} from './boardText.mjs'
+ import StylePanel from './StylePanel.svelte'
  import Icon from './Icon.svelte'
  import DirectoryTree from './DirectoryTree.svelte'
  import {directoryIndex} from './directoryIndex.mjs'
  import FileIcon from './FileIcon.svelte'
  import {board,node,match,base,fmt,uid} from './lib'
  import {removeNodes,flowPaths,layoutFlow,route,bendAt,via} from './boardFlow.mjs'
+ import {incoming,hasBranch,setIncoming,branchView,wouldCycle} from './boardBranches.mjs'
  import {Diamond,RectangleHorizontal,MoveRight} from '@lucide/svelte'
  import {onMount,tick} from 'svelte'
- export let p,pf,data,save,inspect,go,relate,reference,promptBox,notify,versions,openFile
+ export let p,pf,onlineFiles,roots,relocate,data,save,inspect,go,relate,reference,promptBox,notify,versions,openFile
  export let menuAt,confirmBox,detachRoot
  export let boardRequest=null,directories={},watching=false,binding=()=>{}
  let dirView,activeDir='',lastIndex,skipClick=false
@@ -30,8 +36,8 @@
    lastIndex={roots,files,dirs,tree:directoryIndex(roots,files,dirs)}
   return lastIndex.tree
  }
- $: catalogue=indexFor(p.roots,pf,directories)
- $: extras=pf.filter(a=>!catalogue.leaves.has(a.id))
+ $: catalogue=indexFor(roots,onlineFiles,directories)
+ $: extras=onlineFiles.filter(a=>!catalogue.leaves.has(a.id))
  $: moreFiles=extras.filter(a=>match(query,a.name,a.alias,a.rel))
  $: moreEvents=activeEvents.filter(e=>match(query,e.title))
  const dirKey=n=>n.dir+':'+(n.prefix||'')
@@ -58,13 +64,14 @@
  export function selection(){return {board_id:b?.id,node_id:selected,node_ids:multi.size?[...multi]:selected&&!edgeId&&!selectedAux?[selected]:[],flow_id:edgeId,zoom:scale}}
  const kinds={start:'开始',step:'步骤',decision:'判断',end:'结束'}
  let seenRequest,mounted=false,relationView=false
- let linkFrom='',targetId='',pointer=null,portDown=null,edgeId='',sizes=new Map(),dimensions
+ let linkFrom='',targetId='',pointer=null,portDown=null,edgeId='',sizes=new Map()
  let multi=new Set(),marquee=null
  let lineDrag=null,selectedAux=''
  let grab=null,ghost=null,frame=0,moveEvent=null,gesture=false,animTimer
  let index=0,selected='',stage,scale=1,ox=0,oy=0,drag,space=false,undo=[],redo=[],query='',find='',outline=false,lines=true,drawer=innerWidth>=1100,amount=80
  $: b=p.boards[index]||p.boards[0]
- $: nodes=b.nodes
+ let resizeDraft=null
+ $: nodes=resizeDraft?b.nodes.map(n=>n.id===resizeDraft.id?resizeDraft:n):b.nodes
  $: root=nodes[0]
  $: cur=nodes.find(n=>n.id===selected)||root
  $: byId=new Map(pf.map(x=>[x.id,x]))
@@ -73,28 +80,94 @@
  $: activeEvents=p.events.filter(e=>!e.removed)
  $: labels=new Map(nodes.map(n=>[n.id,display(n,byId,eventById,sources)]))
  $: treeById=new Map(nodes.map(x=>[x.id,x]))
- $: parents=new Set(nodes.map(x=>x.parent))
- $: visible=nodes.filter(n=>!hidden(n,treeById))
+ $: ({parents,visible,branches}=branchView(nodes,treeById))
  $: flows=b.flows||[]
  $: paths=flowPaths(flows,visible,sizes,lineDrag?.bend?lineDrag:null)
  $: bends=lineDrag?.aux&&lineDrag.bend?{...b.bends,[lineDrag.id]:lineDrag.bend}:b.bends||{}
  $: reconnect=lineDrag?.end&&lineDrag.moved?lineDrag:null
  $: activeFlow=flows.find(f=>f.id===edgeId)
- $: wired=new Set(flows.flatMap(f=>[f.from,f.to]))
+ $: treeTarget=selectedAux.startsWith('tree:')?branches.find(e=>e.key===selectedAux):null
+ $: parallel=new Set(flows.map(f=>pairKey(f.from,f.to)))
+ const pairKey=(a,z)=>a<z?a+':'+z:z+':'+a
+
+ let branchMode=false,styling=false
+ $: decor=activeFlow||treeTarget?.branch||(selectedAux?b.lineStyles?.[selectedAux]:cur)||{}
+ function showStyle(){styling=!styling}
+ function applyStyle(patch,keepFocus=false){
+  stash()
+  if(activeFlow)b.flows=flows.map(f=>f.id===edgeId?{...f,...patch}:f)
+  else if(treeTarget){
+   const n=treeTarget.n
+   setIncoming(b,n,incoming(n).map(e=>e.key===selectedAux?{...e,branch:{...e.branch,...patch}}:e))
+   b.nodes=nodes
+  }else if(selectedAux){
+   b.lineStyles={...b.lineStyles,[selectedAux]:{...b.lineStyles?.[selectedAux],...patch}}
+  }else{
+   for(const n of nodes)if(multi.size?multi.has(n.id):n===cur)Object.assign(n,patch)
+   b.nodes=nodes
+  }
+  commit();if(!keepFocus)stageFocus()
+ }
+ const hex=c=>/^#[a-f0-9]{6}$/i.test(c)?c:''
+ function ink(c){
+  if(!hex(c))return ''
+  const rgb=[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4)
+  return rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722>.18?'#10141c':'#fff'
+ }
+ const dash=(key,fallback='none')=>({solid:'none',dash:'9 5',dot:'1 5',dashdot:'10 4 1 4'})[key]||fallback
+ function copySelected(cut=false,duplicate=false){
+  const ids=copyNodes(b,selection().node_ids,p.id,cut)
+  if(!ids.length)return notify(cut?'不能剪切中心节点':'请先选择节点')
+  if(cut)remove()
+  else if(duplicate)return pasteSelected()
+  notify((cut?'已剪切 ':'已复制 ')+ids.length+' 个节点 · Ctrl+V 粘贴')
+  stageFocus()
+ }
+ function pasteSelected(pos=null){
+  if(!canPasteNodes(p.id))return notify('请先在本项目的画布中复制节点')
+  stash();clearLink()
+  const ids=pasteNodes(b,p.id,uid,pos)
+  b={...b};selectMany(new Set(ids));commit();stageFocus()
+  tick().then(()=>{
+   if(!stage)return
+   const added=new Set(ids),picked=b.nodes.filter(n=>added.has(n.id))
+   if(picked.some(n=>ox+n.x*scale<40||ox+n.x*scale>stage.clientWidth-40||oy+n.y*scale<20||oy+n.y*scale>stage.clientHeight-75))fit(picked)
+  })
+ }
+ function clipRows(cut=true,pos=null){
+  return [['Copy','复制节点',()=>copySelected(),false,'Ctrl+C'],
+   cut&&['Scissors','剪切节点',()=>copySelected(true),false,'Ctrl+X'],
+   canPasteNodes(p.id)&&['ClipboardPaste','粘贴节点',()=>pasteSelected(pos),false,'Ctrl+V']]
+ }
+ function disconnect(key,n=branches.find(e=>e.key===key)?.n){
+  if(!n||n===root)return
+  stash();clearLink()
+  setIncoming(b,n,incoming(n).filter(e=>e.key!==key))
+  b.nodes=nodes;selected=n.id;commit();stageFocus()
+ }
+ function attach(from,to){
+  const n=treeById.get(to),parent=treeById.get(from)
+  if(n===root)return notify('中心节点不能设为子主题')
+  if(wouldCycle(treeById,from,to))return notify('无法将上级主题放进自己的分支')
+  const sources=incoming(n)
+  const connected=sources.some(e=>e.from===from)
+  if(!connected||parent.fold){
+   stash()
+   if(!connected)setIncoming(b,n,[...sources,{from,branch:{}}])
+   parent.fold=false;b.nodes=nodes;commit()
+  }
+  selectedAux=incoming(n).find(e=>e.from===from).key;selected=to;stageFocus()
+ }
  $: preview=linkFrom&&pointer&&treeById.has(linkFrom)?route(treeById.get(linkFrom),treeById.get(targetId)||pointer,sizes):null
  $: relationships=data.edges.filter(e=>(!e.pid||e.pid===p.id)&&byId.has(e.a)&&byId.has(e.b))
  $: edges=lines?connections(relationships,visible):[]
  $: if(mounted&&boardRequest&&seenRequest!==boardRequest)jump(boardRequest)
- function measure(el,id){
- if(!dimensions)dimensions=new ResizeObserver(entries=>{
- for(const entry of entries){
- const el=entry.target
- if(el.isConnected)sizes.set(el.dataset.node,{w:el.offsetWidth,h:el.offsetHeight})
- }
- sizes=sizes
- })
- dimensions.observe(el)
- return{destroy(){dimensions.unobserve(el);sizes.delete(id)}}
+ function reportSize(id,w,h){
+  if(!w){sizes.delete(id);return}
+  if(resizeDraft?.id===id&&drag?.mode==='resize')anchorResize(w,h)
+  const previous=sizes.get(id)
+  if(previous?.w===w&&previous?.h===h)return
+  sizes.set(id,{w,h});sizes=sizes
  }
  async function jump(req){
  seenRequest=req
@@ -125,10 +198,14 @@
  return n.follow&&sourceLabel(n,files,events,dirs)||n.label
  }
  function status(n,files,events,dirs,folders){
- if(n.file)return files.get(n.file)?.status||(files.has(n.file)?'':'引用已移除')
+ if(n.file){
+  const a=files.get(n.file)
+  if(!a)return '引用已移除'
+  return available(a)?(a.ver?'':a.status||''):'找不到原件'
+ }
  if(n.event&&(!events.has(n.event)||events.get(n.event).removed))return '事件已移除'
  if(n.dir&&!dirs.has(n.dir))return '目录已移除'
- if(n.dir&&!folders.has(dirKey(n)))return '目录已失联'
+ if(n.dir&&!folders.has(dirKey(n)))return '找不到目录'
  return ''
  }
  onMount(()=>{
@@ -140,16 +217,45 @@
  }
  }
  selected=root.id;fit();mounted=true
+ tick().then(()=>{if(stage&&!drag)fit()})
  const narrow=window.matchMedia('(max-width: 1099px)')
  function adapt(){drawer=!narrow.matches;tick().then(fit)}
  narrow.addEventListener('change',adapt)
  let w=stage.clientWidth,h=stage.clientHeight
  const observer=new ResizeObserver(()=>{if(stage&&(w!==stage.clientWidth||h!==stage.clientHeight)){w=stage.clientWidth;h=stage.clientHeight;fit()}});observer.observe(stage)
- return ()=>{narrow.removeEventListener('change',adapt);observer.disconnect();dimensions?.disconnect();cancelAnimationFrame(frame);clearTimeout(animTimer)}
+ return ()=>{narrow.removeEventListener('change',adapt);observer.disconnect();cancelAnimationFrame(frame);clearTimeout(animTimer)}
  })
- function hidden(n,list){let par=list.get(n.parent);return par&&(par.fold||hidden(par,list))}
+
+ export async function screenshot(q){
+  await tick()
+  return boardScreenshot(stage,b.id,q)
+ }
+ export async function command(q){
+  if(drag||lineDrag)throw Error('请先结束当前拖动')
+  if(q.node_ids){
+   if(q.node_ids.some(id=>!visible.some(n=>n.id===id)))throw Error('请选择当前可见节点')
+   clearLink();selectMany(new Set(q.node_ids))
+  }
+  await tick()
+  const ids=selection().node_ids
+  if(['copy','cut','duplicate','delete'].includes(q.action)&&!ids.length)throw Error('请先选择节点')
+  if(['cut','delete'].includes(q.action)&&ids.every(id=>id===root.id))throw Error('不能移除中心节点')
+  switch(q.action){
+   case 'select_all':selectAll();break
+   case 'copy':case 'cut':case 'duplicate':copySelected(q.action==='cut',q.action==='duplicate');break
+   case 'paste':
+    if(!canPasteNodes(p.id))throw Error('请先在本项目复制节点')
+    pasteSelected(q);break
+   case 'delete':remove();break
+   case 'undo':case 'redo':revert(q.action==='redo');break
+   case 'fit':fit();break
+   case 'zoom':if(!q.zoom)throw Error('请指定 zoom');zoom(q.zoom/scale);break
+  }
+  await tick()
+  return selection()
+ }
  function snapshotBoard(){
-  return structuredClone({nodes:b.nodes,flows:b.flows||[],bends:b.bends||{},ids:multi.size?[...multi]:selected?[selected]:[]})
+  return structuredClone({nodes:b.nodes,flows:b.flows||[],bends:b.bends||{},lineStyles:b.lineStyles,ids:multi.size?[...multi]:selected?[selected]:[]})
  }
  function stash(){undo=[...undo.slice(-39),snapshotBoard()];redo=[]}
  function stageFocus(){tick().then(()=>stage?.focus({preventScroll:true}))}
@@ -163,6 +269,7 @@
   else{redo=[...redo,current];undo=undo.slice(0,-1)}
   clearLink()
   b.nodes=prev.nodes;b.flows=prev.flows;b.bends=prev.bends
+  if(prev.lineStyles)b.lineStyles=prev.lineStyles;else delete b.lineStyles
   const existing=new Set(b.nodes.map(n=>n.id))
   selectMany(new Set(prev.ids.filter(id=>existing.has(id))))
   commit();stageFocus()
@@ -220,25 +327,27 @@
  let x=pos?.x??parent.x+sign*248,y=pos?.y??parent.y
  if(extra.kind&&!pos){x=cur.x+300;y=cur.y}
  while(!pos&&nodes.some(n=>Math.abs(n.x-x)<235&&Math.abs(n.y-y)<(n.kind||extra.kind?105:61)))y+=extra.kind?124:78
- let n=node(label,parent.id,{follow:!!(extra.file||extra.event||extra.dir),...extra,x,y});b.nodes=[...nodes,n];selected=n.id;commit();stageFocus()
+ let n=node(label,extra.kind?'':parent.id,{follow:!!(extra.file||extra.event||extra.dir),...extra,x,y});b.nodes=[...nodes,n];selected=n.id;commit();stageFocus()
  if(!pos)tick().then(()=>{if(stage&&(ox+x*scale>stage.clientWidth-106||ox+x*scale<106||oy+y*scale>stage.clientHeight-104||oy+y*scale<46))fit()})
  }
  function addShape(kind,pos=null){
  promptBox('添加'+kinds[kind],kinds[kind],name=>add(name,root,{kind},pos))
  }
  function clearLink(){
+ styling=false;branchMode=false
  multi=new Set()
  lineDrag=null;selectedAux='';linkFrom='';pointer=null;portDown=null;targetId='';edgeId=''
  }
- function beginLink(n,e){
+ function beginLink(n,e,branch=false){
  if(e){e.stopPropagation();if(e.button!==0)return;e.preventDefault()}
- clearLink();gesture=false;selected=n.id;linkFrom=n.id;stageFocus()
+ clearLink();gesture=false;selected=n.id;linkFrom=n.id;branchMode=branch;stageFocus()
  if(e)portDown={x:e.clientX,y:e.clientY}
  }
  function finishLink(to){
- const from=linkFrom
+ const from=linkFrom,branch=branchMode
  clearLink()
  if(!from||from===to||!treeById.has(from)||!treeById.has(to))return
+ if(branch)return attach(from,to)
  let f=flows.find(item=>item.from===from&&item.to===to)
  if(!f){
  stash()
@@ -309,6 +418,8 @@
  function auxMenu(e,id){
  clearLink();selectedAux=id
  menuAt(e,id.startsWith('tree:')?'分支线':'资料关系线',[
+ ['Palette','连线样式',showStyle],
+ id.startsWith('tree:')&&['Trash2','删除分支线',()=>disconnect(id),true,'Del'],
  ['RefreshCw','重置弯曲',()=>b.bends?.[id]?setBend(null,id,null):notify('当前使用自动走线')],
  undo.length&&['Undo2','撤销',revert]])
  }
@@ -317,7 +428,7 @@
  promptBox('编辑连线',f.label,label=>{
  if(!flows.includes(f))return
  stash();b.flows=flows.map(x=>x===f?{...x,label}:x);commit();stageFocus()
- },labels.get(f.from)+' → '+labels.get(f.to))
+ },labels.get(f.from)+' → '+labels.get(f.to)+' · 留空可隐藏文字',true)
  }
  function deleteEdge(f=activeFlow){
  if(!f||!flows.includes(f))return
@@ -329,7 +440,7 @@
  }
  function edgeMenu(e,f){
  selectEdge(f)
- menuAt(e,f.label,[['Pencil','编辑连线',()=>editEdge(f)],f.bend&&['Undo2','重置弯曲',()=>setBend(f,'',null)],['RefreshCw','反转方向',()=>reverseEdge(f)],['Trash2','删除连线',()=>deleteEdge(f),true]])
+ menuAt(e,f.label||'流程线',[['Palette','连线样式',showStyle],['Pencil','编辑连线',()=>editEdge(f)],f.bend&&['Undo2','重置弯曲',()=>setBend(f,'',null)],['RefreshCw','反转方向',()=>reverseEdge(f)],['Trash2','删除连线',()=>deleteEdge(f),true]])
  }
  function showRelation(e){
  const files=[byId.get(e.a),byId.get(e.b)]
@@ -381,8 +492,9 @@
  function selectAll(){
   clearLink();selectMany(new Set(visible.map(n=>n.id)));stageFocus()
  }
- function multiMenu(e){
+ function multiMenu(e,pos=null){
   menuAt(e,'已选 '+multi.size+' 个节点',[
+   ['Palette','节点样式',showStyle],...clipRows(true,pos),
    ['MousePointer2','全选可见节点',selectAll,false,'Ctrl+A'],
    ['X','取消选择',()=>{clearSelection();stageFocus()},false,'Esc'],null,
    ['Trash2','移除选中节点',()=>remove(),true,'Del']])
@@ -390,21 +502,23 @@
  function toggle(n,k){clearLink();stash();n[k]=!n[k];b.nodes=nodes;commit();stageFocus()}
  function place(){
  clearLink();stash()
- if(flows.length||nodes.some(n=>n.kind)){
- layoutFlow(visible,flows);b.nodes=nodes;commit();tick().then(fit);stageFocus();return
+ if(flows.length||nodes.some(n=>n.kind||n.extraBranches?.length||n!==root&&!n.parent)){
+ layoutFlow(visible,flows,sizes);b.nodes=nodes;commit();tick().then(fit);stageFocus();return
  }
  let first=nodes.filter(n=>n.parent===root.id)
+ const gapX=Math.max(244,...nodes.map(n=>(sizes.get(n.id)?.w||n.width||0)+30))
+ const gapY=Math.max(76,...nodes.map(n=>(sizes.get(n.id)?.h||n.height||0)+28))
  for(let side of [-1,1]){
  let items=[],y=0
  function walk(n,depth){
  let children=n.fold?[]:nodes.filter(a=>a.parent===n.id)
  let start=y
  children.forEach(c=>walk(c,depth+1))
- if(!children.length)y+=76
- if(!n.lock){n.x=root.x+side*depth*244;n.y=(start+y-76)/2;items.push(n)}
+ if(!children.length)y+=gapY
+ if(!n.lock){n.x=root.x+side*depth*gapX;n.y=(start+y-gapY)/2;items.push(n)}
  }
  first.filter((_,i)=>(i%2?1:-1)===side).forEach(n=>walk(n,1))
- items.forEach(n=>n.y+=root.y-(y-76)/2)
+ items.forEach(n=>n.y+=root.y-(y-gapY)/2)
  }
  b.nodes=nodes;commit();tick().then(fit)
  }
@@ -413,9 +527,14 @@
  if(!stage||!visible.length)return
  let xs=items.map(n=>n.x),ys=items.map(n=>n.y)
  if(lines)for(let e of edges)if(items===visible||items.includes(e.a)&&items.includes(e.z)){let s=arc(e.a,e.z,e.lane,bends[e.key]);xs.push(s.x);ys.push(s.y)}
+ const included=new Set(items)
  for(const n of items){
- const offset=bends['tree:'+n.id],parent=treeById.get(n.parent)
- if(offset&&parent&&!n.kind&&!wired.has(n.id)){const c=via(parent,n,offset);xs.push(c.x);ys.push(c.y)}
+  const size=sizes.get(n.id)
+  const w=Math.max(0,(size?.w||n.width||0)-220)/2,h=Math.max(0,(size?.h||n.height||0)-80)/2
+  xs.push(n.x-w,n.x+w);ys.push(n.y-h,n.y+h)
+ }
+ for(const {n,key,parent} of branches){
+  if(bends[key]&&included.has(n)&&included.has(parent)){const c=via(parent,n,bends[key]);xs.push(c.x);ys.push(c.y)}
  }
  if(items===visible)for(let path of paths){xs.push(path.x);ys.push(path.y)}
  let l=Math.min(...xs),r=Math.max(...xs),t=Math.min(...ys),d=Math.max(...ys)
@@ -428,6 +547,51 @@
   multi=ids.size>1?ids:new Set()
  }
  function clearSelection(){clearLink();selected=''}
+ function startResize(e,n,corner){
+  e.stopPropagation()
+  if(e.button!==0||drag||lineDrag||linkFrom||n.lock)return
+  if(space)return down(e)
+  e.preventDefault();gesture=false;stage.focus({preventScroll:true})
+  if(e.isTrusted&&e.buttons)stage.setPointerCapture(e.pointerId)
+  const el=e.currentTarget.parentElement
+  drag={mode:'resize',pid:e.pointerId,x:e.clientX,y:e.clientY,original:n,
+    w:el.offsetWidth,h:el.offsetHeight,sx:corner.endsWith('e')?1:-1,sy:corner.startsWith('s')?1:-1}
+ }
+ function resizeNode(e){
+  const {x,y,w,h,sx,sy,original:n}=drag
+  const dx=(e.clientX-x)/scale,dy=(e.clientY-y)/scale
+  if(!resizeDraft&&Math.hypot(dx,dy)*scale<3)return
+  const width=Math.round(Math.max(64,Math.min(1600,w+sx*dx)))
+  const height=Math.round(Math.max(32,Math.min(1000,h+sy*dy)))
+  if(resizeDraft?.width===width&&resizeDraft.height===height)return
+  resizeDraft={...n,width,height,x:n.x+sx*(width-w)/2,y:n.y+sy*(height-h)/2}
+ }
+ function anchorResize(actualWidth,actualHeight){
+  const {original:n,w,h,sx,sy}=drag
+  const x=n.x+sx*(actualWidth-w)/2,y=n.y+sy*(actualHeight-h)/2
+  if(resizeDraft.x!==x||resizeDraft.y!==y)resizeDraft={...resizeDraft,x,y}
+ }
+ async function endResize(e){
+  if(e)resizeNode(e)
+  if(e&&resizeDraft){
+   // Let the final drag position render and measure before saving one undoable edit.
+   const active=drag
+   await tick()
+   await Promise.resolve()
+   if(drag!==active)return
+   if(b.nodes.includes(active.original)){
+    const size=sizes.get(active.original.id)
+    if(size)anchorResize(size.w,size.h)
+    stash();Object.assign(active.original,resizeDraft);commit()
+   }
+  }
+  drag=null;resizeDraft=null
+ }
+ function capturePan(e){
+  if(e.button!==1)return
+  e.preventDefault();e.stopPropagation()
+  down(e)
+ }
  function down(e,n=null){
   if(drag||lineDrag||![0,1].includes(e.button))return
   gesture=false
@@ -436,6 +600,7 @@
   if(e.button===1||space||(!n&&e.pointerType==='touch')){
    e.preventDefault()
    drag={...start,mode:'pan'}
+   if(e.isTrusted&&e.buttons)stage.setPointerCapture(e.pointerId)
    return
   }
   if(n&&linkFrom){finishLink(n.id);return}
@@ -491,14 +656,22 @@
  moveEvent=e
  if(!frame)frame=requestAnimationFrame(()=>{frame=0;if(moveEvent)applyMove(moveEvent)})
  }
- function applyMove(e){
- if(lineDrag)return adjustLine(e)
- if(linkFrom){
- let r=stage.getBoundingClientRect()
- targetId=hitNode(e)
+ function updatePreview(e,panning=false){
+ const r=stage.getBoundingClientRect()
+ targetId=panning?'':hitNode(e)
  pointer={x:(e.clientX-r.left-ox)/scale,y:(e.clientY-r.top-oy)/scale}
- return
  }
+ function applyMove(e){
+ if(drag&&drag.pid!==e.pointerId)return
+ if(drag?.mode==='pan'){
+  ox+=e.clientX-drag.x;oy+=e.clientY-drag.y
+  drag.x=e.clientX;drag.y=e.clientY
+  if(linkFrom)updatePreview(e,true)
+  return
+ }
+ if(drag?.mode==='resize')return resizeNode(e)
+ if(lineDrag)return adjustLine(e)
+ if(linkFrom)return updatePreview(e)
  if(grab&&grab.pid===e.pointerId&&(ghost||Math.hypot(e.clientX-grab.x,e.clientY-grab.y)>5)){
   const r=stage.getBoundingClientRect(),item=grab.item
   ghost={x:e.clientX,y:e.clientY,label:item.alias||item.name||item.label,over:e.clientX>=r.left&&e.clientX<r.right&&e.clientY>=r.top&&e.clientY<r.bottom}
@@ -514,7 +687,7 @@
  if(drag.mode==='box')return boxSelect(e)
  drag.x=e.clientX;drag.y=e.clientY
  if(drag.n){for(const n of drag.items){n.x+=dx/scale;n.y+=dy/scale}b.nodes=nodes}
- else{ox+=dx;oy+=dy}
+
  }
  function hitNode(e){
  const el=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-node]')
@@ -524,6 +697,13 @@
  if(e&&((drag&&drag.pid!==e.pointerId)||(grab&&grab.pid!==e.pointerId)))return
  if(frame){cancelAnimationFrame(frame);frame=0;if(moveEvent)applyMove(moveEvent)}
  moveEvent=null
+ if(drag?.mode==='pan'){
+  if(e)applyMove(e)
+  drag=null
+  if(linkFrom&&e)tick().then(()=>{if(linkFrom&&stage&&!drag)updatePreview(e)})
+  return
+ }
+ if(drag?.mode==='resize')return endResize(e)
  if(lineDrag)return endLine(e)
  if(portDown&&e&&Math.hypot(e.clientX-portDown.x,e.clientY-portDown.y)>4)finishLink(hitNode(e))
  portDown=null
@@ -565,13 +745,29 @@
  }
  function key(e,delegated=false){
  if(!delegated&&e.target!==stage||e.isComposing||e.keyCode===229||e.defaultPrevented||e.altKey||e.metaKey||e.shiftKey&&!(e.ctrlKey&&e.key.toLowerCase()==='z')||document.querySelector('.overlay,.commandMenu'))return
- if(drag){if(e.key==='Escape'){e.preventDefault();cancelBox()}return}
+ if(drag){if(e.key==='Escape'){e.preventDefault();if(drag.mode==='resize')endResize();else cancelBox()}return}
+ if(e.key==='Escape'&&styling){e.preventDefault();styling=false;stageFocus();return}
+ if(e.ctrlKey&&['c','v','x','d'].includes(e.key.toLowerCase())&&!lineDrag&&!linkFrom){
+  e.preventDefault()
+  if(e.repeat)return
+  const k=e.key.toLowerCase()
+  return k==='v'?pasteSelected():copySelected(k==='x',k==='d')
+ }
  if(e.ctrlKey&&e.key.toLowerCase()==='a'){e.preventDefault();selectAll();return}
  if(e.ctrlKey&&['z','y'].includes(e.key.toLowerCase())){e.preventDefault();return revert(e.shiftKey||e.key.toLowerCase()==='y')}
  if(e.ctrlKey)return
  if(e.key==='Escape'){clearSelection();return}
  if(lineDrag)return
- if(selectedAux&&['Delete','F2','Enter'].includes(e.key)){e.preventDefault();if(!e.repeat&&b.bends?.[selectedAux])setBend(null,selectedAux,null);return}
+ if(selectedAux&&['Delete','Backspace','F2','Enter'].includes(e.key)){
+  e.preventDefault()
+  if(!e.repeat){
+   if(e.key==='F2'||e.key==='Enter')showStyle()
+   else if(treeTarget)disconnect(selectedAux)
+   else notify('资料关系可在资料详情中移除')
+  }
+  return
+ }
+ if(e.key==='Backspace'){e.preventDefault();if(!e.repeat){if(activeFlow)deleteEdge();else if(selected)remove()}return}
  if(activeFlow&&['Delete','F2','Enter'].includes(e.key)){
  e.preventDefault();if(!e.repeat)e.key==='Delete'?deleteEdge():editEdge();return
  }
@@ -589,7 +785,7 @@
  if(n.event)return go(p.id,3,n.event)
  if(n.dir){
  if(!sources.has(n.dir))return notify('该目录已移除，请在资料页重新关联')
- if(!catalogue.folders.has(dirKey(n)))return notify('目录已失联，请在资料页检查原始目录')
+ if(!catalogue.folders.has(dirKey(n)))return notify('找不到目录，可在项目的「关联资料」中重新定位')
   drawer=true;outline=false;relationView=false;query='';activeDir=dirKey(n)
   tick().then(()=>dirView?.revealFolder(activeDir))
  return
@@ -601,33 +797,38 @@
  clearLink();selected=n.id
  const a=byId.get(n.file),evt=eventById.get(n.event)
  const actions=[]
- if(a)actions.push(
+ if(a&&!available(a))actions.push(['MapPin','重新定位原件',()=>relocate(null,a)],['Eye','查看引用',()=>inspect(a)])
+ else if(a)actions.push(
  ['Eye',a.ver?'预览留存副本':'预览资料',()=>inspect(a)],
  ['Files','查看资料详情',()=>go(p.id,1,a.id)],
    p.roots.some(r=>!r.folder&&r.id===a.root)&&['Link2Off','解除关联',()=>detachRoot(p.roots.find(r=>r.id===a.root))],
- ['FolderOpen','定位原件',()=>openFile(a,'show',null)],
- ['Copy','复制原件路径',()=>openFile(a,'path',null)],
+ !missingOriginal(a)&&['FolderOpen','定位原件',()=>openFile(a,'show',null)],
+ !missingOriginal(a)&&['Copy','复制原件路径',()=>openFile(a,'path',null)],
  ['GitBranch','建立资料关系',()=>relate(a)])
  else if(n.file)actions.push(['Link2','恢复引用',()=>openNode(n)])
  else if(n.event)actions.push(['History',evt&&!evt.removed?'查看事件':'恢复事件',()=>openNode(n)])
  else if(n.dir)actions.push(['FolderOpen','定位目录',()=>openNode(n)])
  if(actions.length)actions.push(null)
- actions.push(['ArrowRight','连接节点',()=>beginLink(n)],['MapPin','定位节点',()=>focus(n)],['Plus','新增子主题',()=>topic()])
+ actions.push(['Palette','节点样式',showStyle],['ArrowRight','连接节点',()=>beginLink(n)],['GitBranch','连接已有子主题',()=>beginLink(n,null,true)],['MapPin','定位节点',()=>focus(n)],['Plus','新增子主题',()=>topic()])
  if(n!==root)actions.push(['CornerDownRight','新增同级主题',()=>topic(true)])
  actions.push(['Pencil',n===root&&index?'重命名专题图':'修改显示名',()=>rename(n)])
  if(!n.follow&&sourceLabel(n,byId,eventById,sources))actions.push(['RefreshCw','跟随来源名称',()=>toggle(n,'follow')])
  if(parents.has(n.id))actions.push([n.fold?'ChevronRight':'ChevronDown',n.fold?'展开分支':'折叠分支',()=>toggle(n,'fold')])
  actions.push([n.lock?'UnlockKeyhole':'LockKeyhole',n.lock?'解除锁定':'锁定位置',()=>toggle(n,'lock')])
+ actions.push(null,...clipRows(n!==root))
+  const sources=incoming(n)
+  for(const edge of sources)actions.push(['Link2Off',sources.length>1?'断开来自「'+labels.get(edge.from)+'」的分支':'断开父分支',()=>disconnect(edge.key,n)])
  if(n!==root)actions.push(null,['Trash2','移除节点',()=>remove(n),true])
  menuAt(e,labels.get(n.id),actions)
  }
  function boardMenu(e,background=false){
- if(multi.size&&background)return multiMenu(e)
+ if(multi.size&&background)return multiMenu(e,dropPosition(e))
  if(!multi.size)clearLink()
  const actions=[]
  if(background){
  const r=stage.getBoundingClientRect()
  const pos={x:(e.clientX-r.left-ox)/scale,y:(e.clientY-r.top-oy)/scale}
+ if(canPasteNodes(p.id))actions.push(['ClipboardPaste','在此粘贴',()=>pasteSelected(pos),false,'Ctrl+V'])
  actions.push(['Plus','在此添加主题',()=>promptBox('新增一级主题','',name=>add(name,root,{},pos))])
  for(const k of Object.keys(kinds))actions.push(['ArrowRight','添加'+kinds[k],()=>addShape(k,pos)])
  actions.push(null)
@@ -672,9 +873,9 @@
  function curve(a,z,bend){if(bend)return via(a,z,bend);let x=(a.x+z.x)/2;return {x,y:(a.y+z.y)/2,d:'M'+a.x+' '+a.y+' C'+x+' '+a.y+' '+x+' '+z.y+' '+z.x+' '+z.y}}
  function tree(n,all){
  const children=new Map(),list=[]
- for(const item of all){if(!children.has(item.parent))children.set(item.parent,[]);children.get(item.parent).push(item)}
+ for(const item of all){if(!hasBranch(item))continue;if(!children.has(item.parent))children.set(item.parent,[]);children.get(item.parent).push(item)}
  function walk(n,depth){list.push({n,depth});for(const c of children.get(n.id)||[])walk(c,depth+1)}
- walk(n,0);return list
+ walk(n,0);for(const item of all)if(item!==n&&!hasBranch(item))walk(item,0);return list
  }
  function abort(){space=false;grab=null;cancelBox();lineDrag=null;linkFrom='';pointer=null;portDown=null;targetId='';up()}
 </script>
@@ -722,7 +923,7 @@
  {:else}
  <div class="shelfSearch"><Icon name="Search" size={15}/><input placeholder="搜索目录、文件或事件" bind:value={query} onkeydown={e=>{if(e.key==='Escape'&&!e.isComposing)query=''}}/>
  {#if query}<button class="quiet" title="清除搜索" onclick={()=>query=''}><Icon name="X" size={14}/></button>{/if}</div>
- <DirectoryTree boardTree={catalogue} bind:this={dirView} roots={p.roots} {pf} {directories} {watching} {binding} {activeDir} {folderItem} {browse} {notify} {fileMenu} {rootMenu} bind:query beginMove={pickup} selected="" choose={ref} activate={inspect} fileKey={()=>{}}/>
+ <DirectoryTree boardTree={catalogue} bind:this={dirView} {roots} pf={onlineFiles} {directories} {watching} {binding} {activeDir} {folderItem} {browse} {notify} {fileMenu} {rootMenu} bind:query beginMove={pickup} selected="" choose={ref} activate={inspect} fileKey={()=>{}}/>
  <div class="supplement">
  {#if moreFiles.length}
  <div class="caption">其他资料 · {moreFiles.length}</div>
@@ -743,38 +944,37 @@
  onpointermove={e=>{if(resize?.id===e.pointerId)preferred=Math.max(200,Math.min(maxPane,resize.w+e.clientX-resize.x))}}
  onlostpointercapture={()=>resize=null} onpointerup={()=>resize=null} ondblclick={()=>preferred=0}><Icon name="GripVertical" size={13}/></div>
 {/if}
-<div class="stagebox" class:receiving={ghost?.over} class:panning={drag?.mode==='pan'} class:hand={space} class:linking={!!linkFrom||!!reconnect} class:editing={!!activeFlow} class:bending={!!lineDrag?.bend} tabindex="0" aria-label="项目画布" bind:this={stage} onkeydown={key} oncontextmenu={e=>boardMenu(e,true)} ondragover={e=>e.preventDefault()} ondrop={drop} onpointerdown={e=>down(e)} onwheel={e=>{e.preventDefault();if(lineDrag||drag)return;gesture=false;let r=stage.getBoundingClientRect();zoom(e.deltaY<0?1.1:.9,e.clientX-r.left,e.clientY-r.top)}}>
+<div class="stagebox" class:receiving={ghost?.over} class:panning={drag?.mode==='pan'} class:hand={space} class:linking={!!linkFrom||!!reconnect} class:editing={!!activeFlow} class:bending={!!lineDrag?.bend} tabindex="0" aria-label="项目画布" bind:this={stage} onkeydown={key} oncontextmenu={e=>boardMenu(e,true)} ondragover={e=>e.preventDefault()} ondrop={drop} onpointerdowncapture={capturePan} onpointerdown={e=>down(e)} onwheel={e=>{e.preventDefault();if(lineDrag||drag)return;gesture=false;let r=stage.getBoundingClientRect();zoom(e.deltaY<0?1.1:.9,e.clientX-r.left,e.clientY-r.top)}}>
  <div class="world" class:glide={gesture} style:transform={'translate('+ox+'px,'+oy+'px) scale('+scale+')'}>
- <svg width="1" height="1" style="overflow:visible;pointer-events:none">
+ <svg width="1" height="1" style="position:absolute;inset:0;overflow:visible;pointer-events:none">
  <defs>
  <marker id="flow-tip" markerWidth="11" markerHeight="11" refX="10" refY="5.5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L11 5.5L0 11L2 5.5Z" fill="var(--accent)"/></marker>
  </defs>
- {#each visible.slice(1) as n,i}
- {@const parent=treeById.get(n.parent)}
- {#if parent&&!n.kind&&!wired.has(n.id)}
- {@const key='tree:'+n.id}
- {@const path=curve(parent,n,bends[key])}
- <g class="aux" class:active={selectedAux===key} onpointerdown={e=>beginLine(e,{...path,a:parent,z:n},'',key)} oncontextmenu={e=>auxMenu(e,key)}>
- <title>拖动调整分支线</title>
- <path d={path.d} stroke={['#4b9d8b','#be9566','#859acd','#819a8c'][i%4]} stroke-width="2" fill="none"/>
+ {#each branches as edge (edge.key)}
+ {@const {n,parent,key,branch,colorIndex}=edge}
+ {@const path=curve(parent,n,bends[key]||(parallel.has(pairKey(n.id,parent.id))?Math.abs(n.x-parent.x)>=Math.abs(n.y-parent.y)?{x:0,y:40}:{x:48,y:0}:null))}
+ <g class="aux" data-branch={n.id} data-from={parent.id} class:active={selectedAux===key} onpointerdown={e=>beginLine(e,{...path,a:parent,z:n},'',key)} oncontextmenu={e=>auxMenu(e,key)}>
+ <title>{labels.get(parent.id)} → {labels.get(n.id)} · 拖动调整分支线</title>
+ <path d={path.d} stroke-dasharray={dash(branch?.pattern)} stroke-linecap="round" stroke={hex(branch?.color)||['#4b9d8b','#be9566','#859acd','#819a8c'][colorIndex%4]} stroke-width="2" fill="none"/>
  <path class="branch-hit" d={path.d} stroke-width={Math.min(30,Math.max(14,14/scale))}/>
  </g>
- {/if}
  {/each}
  {#each edges as edge}
  {@const route=arc(edge.a,edge.z,edge.lane,bends[edge.key])}
+ {@const lineStyle=b.lineStyles?.[edge.key]}
  <g class="aux" class:active={selectedAux===edge.key} onpointerdown={e=>beginLine(e,{...route,...edge},'',edge.key)} oncontextmenu={e=>auxMenu(e,edge.key)}>
  <title>拖动调整资料关系线 · {edge.e.type}</title>
  <path class="relation-hit" d={route.d} stroke-width={Math.min(30,Math.max(14,14/scale))}/>
- <path d={route.d} fill="none" stroke="var(--accent)" opacity={[edge.a.id,edge.z.id].includes(selected)?1:.45} stroke-dasharray="6 4" stroke-width="1.6"/>
- <text x={route.x} y={route.y-5} paint-order="stroke" stroke="var(--bg)" stroke-width="5" fill="var(--accent)" font-size={Math.min(22,Math.max(12,11/scale))} text-anchor="middle">{edge.e.type} {route.dir}</text>
+ <path d={route.d} fill="none" stroke={hex(lineStyle?.color)||'var(--accent)'} opacity={[edge.a.id,edge.z.id].includes(selected)?1:.45} stroke-dasharray={dash(lineStyle?.pattern,'6 4')} stroke-linecap="round" stroke-width="1.6"/>
+ <text x={route.x} y={route.y-5} paint-order="stroke" stroke="var(--bg)" stroke-width="5" fill={hex(lineStyle?.color)||'var(--accent)'} font-size={Math.min(22,Math.max(12,11/scale))} text-anchor="middle">{edge.e.type} {route.dir}</text>
  </g>
  {/each}
- {#each paths as line (line.f.id)}
+ {#each paths as line,i (line.f.id)}
  {@const f=line.f}
- <g class="flow" class:active={edgeId===f.id} data-flow={f.id} class:faded={reconnect?.id===f.id} onpointerdown={e=>beginLine(e,line)} oncontextmenu={e=>edgeMenu(e,f)} ondblclick={()=>editEdge(f)}>
+ {#if hex(f.color)}<marker id={'custom-'+i} markerWidth="11" markerHeight="11" refX="10" refY="5.5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L11 5.5L0 11L2 5.5Z" fill={hex(f.color)}/></marker>{/if}
+ <g class="flow" style:--flow-color={hex(f.color)||'var(--accent)'} class:active={edgeId===f.id} data-flow={f.id} class:faded={reconnect?.id===f.id} onpointerdown={e=>beginLine(e,line)} oncontextmenu={e=>edgeMenu(e,f)} ondblclick={()=>editEdge(f)}>
  <title>{labels.get(f.from)} → {labels.get(f.to)} · {f.label}</title>
- <path class="flow-path" d={line.d} marker-end="url(#flow-tip)"/>
+ <path class="flow-path" d={line.d} stroke-linecap="round" stroke-dasharray={dash(f.pattern)} marker-end={hex(f.color)?'url(#custom-'+i+')':'url(#flow-tip)'}/>
  <path class="flow-hit" d={line.d} stroke-width={Math.min(30,Math.max(14,14/scale))}/>
  <text class="flow-label" x={line.x} y={line.y+4} text-anchor="middle">{f.label?.length>10?f.label.slice(0,9)+'…':f.label}</text>
  {#if edgeId===f.id&&!reconnect}
@@ -792,18 +992,34 @@
  {#each visible as n (n.id)}
  {@const a=byId.get(n.file)}
  {@const issue=status(n,byId,eventById,sources,catalogue.folders)}
- <div class="node" use:measure={n.id} data-node={n.id} data-kind={n.kind||'topic'} class:center={n===root} class:chosen={!activeFlow&&!selectedAux&&(multi.size?multi.has(n.id):n.id===selected)} class:target={targetId===n.id} class:linked={activeFlow&&(activeFlow.from===n.id||activeFlow.to===n.id)} style:font-size={(n===root?Math.min(24,Math.max(18,14/scale)):Math.min(n.kind?17:23,Math.max(14,12/scale)))+'px'} style:left={n.x+'px'} style:top={n.y+'px'} title={labels.get(n.id)} oncontextmenu={e=>nodeMenu(e,n)} onpointerdown={e=>{e.stopPropagation();down(e,n)}} ondblclick={e=>{if(!e.target.closest('button'))openNode(n)}}>
- {#if n.kind==='decision'}<svg class="decision-shape" width="180" height="94" viewBox="0 0 180 94"><path d="M83 5 Q90 1 97 5 L174 42 Q182 47 174 52 L97 89 Q90 93 83 89 L6 52 Q-2 47 6 42 Z"/></svg>{/if}
+ {@const note=issue||(a?.ver?fmt(versions.find(v=>v.id===a.ver)?.time)+' 留存':'')}
+ {@const shape=n.shape||(n.kind==='decision'?'diamond':['start','end'].includes(n.kind)?'pill':'rect')}
+ <div class="node" use:fitLabel={{report:reportSize,spec:[labels.get(n.id),note,shape,n.kind,n===root,n.width,n.height,!!(n.file||n.event||n.dir),!!n.lock,parents.has(n.id)]}} data-node={n.id} data-kind={n.kind||'topic'} data-shape={n.shape||''} class:tinted={!!hex(n.color)} style:--node-fill={hex(n.color)||null} style:--node-ink={ink(n.color)||null} class:center={n===root} class:chosen={!activeFlow&&!selectedAux&&(multi.size?multi.has(n.id):n.id===selected)} class:target={targetId===n.id} class:linked={activeFlow&&(activeFlow.from===n.id||activeFlow.to===n.id)} style:left={n.x+'px'} style:top={n.y+'px'} title={labels.get(n.id)} oncontextmenu={e=>nodeMenu(e,n)} onpointerdown={e=>{e.stopPropagation();down(e,n)}} ondblclick={e=>{if(!e.target.closest('button'))openNode(n)}}>
+ {#if n.shape==='diamond'||!n.shape&&n.kind==='decision'}<svg class="decision-shape" width="100%" height="100%" preserveAspectRatio="none" viewBox="0 0 180 94"><path d="M83 5 Q90 1 97 5 L174 42 Q182 47 174 52 L97 89 Q90 93 83 89 L6 52 Q-2 47 6 42 Z"/></svg>{/if}
+ <div class="nodeBody">
  {#if n.file}<FileIcon name={a?.name||n.label}/>{:else if n.event||n.dir}<Icon name={n.event?'History':'Folder'}/>{/if}
- <div class="ellipsis">{labels.get(n.id)}{#if issue}<div class="warn">{issue}</div>{:else if a?.ver}<div class="small">{fmt(versions.find(v=>v.id===a.ver)?.time)} 留存</div>{/if}</div>
+ <div class="nodeCopy"><div class="nodeTitle">{labels.get(n.id)}</div>{#if note}<div class="nodeNote" class:warn={!!issue}>{note}</div>{/if}</div>
  {#if n.lock}<Icon name="LockKeyhole" size={13}/>{/if}
  {#if parents.has(n.id)}<button class="quiet" title="折叠或展开" onpointerdown={e=>e.stopPropagation()} ondblclick={e=>e.stopPropagation()} onclick={e=>{if(e.detail<2)toggle(n,'fold')}}><Icon name={n.fold?'ChevronRight':'ChevronDown'} size={14}/></button>{/if}
+ </div>
+ {#if selected===n.id&&!n.lock&&!multi.size&&!selectedAux&&!activeFlow&&!linkFrom}
+ {#each ['nw','ne','sw','se'] as corner}
+ <button class="sizeHandle" tabindex="-1" title="拖动调整大小" data-corner={corner} style:--handle={Math.min(24,Math.max(9,12/scale))+'px'} onpointerdown={e=>startResize(e,n,corner)} ondblclick={e=>e.stopPropagation()}></button>
+ {/each}
+ {#if resizeDraft}<span class="sizeHint">{sizes.get(n.id)?.w||n.width} × {sizes.get(n.id)?.h||n.height}</span>{/if}
+ {/if}
  <button tabindex="-1" class="flow-port" title="拖动连线" aria-label="拖动连线" onpointerdown={e=>beginLink(n,e)} onclick={e=>{e.stopPropagation();if(e.detail===0)beginLink(n)}} ondblclick={e=>e.stopPropagation()}><MoveRight size={14}/></button>
  </div>
  {/each}
  </div>
+ {#if styling}
+ <StylePanel left={!activeFlow&&!selectedAux&&ox+cur.x*scale>stage.clientWidth/2} size={sizes.get(cur.id)} line={!!(activeFlow||selectedAux)} {decor} apply={applyStyle} close={()=>{styling=false;stageFocus()}}/>
+ {/if}
  {#if marquee}<div class="marquee" style:left={marquee.left+'px'} style:top={marquee.top+'px'} style:width={marquee.w+'px'} style:height={marquee.h+'px'}></div>{/if}
  <div class="floating row" onpointerdown={e=>e.stopPropagation()} oncontextmenu={e=>selectedAux?auxMenu(e,selectedAux):activeFlow?edgeMenu(e,activeFlow):nodeMenu(e,cur)}>
+ {#if (selected||activeFlow||selectedAux)&&!marquee&&!linkFrom&&!reconnect}
+ <button class:active={styling} title={activeFlow||selectedAux?'连线样式':'节点样式'} aria-expanded={styling} onclick={showStyle}><Icon name="Palette" size={16}/>样式</button>
+ {/if}
  {#if multi.size}
  <b aria-live="polite">已选 {multi.size} 个节点</b>
  {#if multi.has(root.id)}<small>保留中心节点</small>{/if}
@@ -812,25 +1028,26 @@
  {:else if marquee||(!selected&&!activeFlow&&!selectedAux&&!linkFrom)}
  <small>左键框选　·　中键平移　·　滚轮缩放</small>
  {:else if linkFrom}
- <MoveRight size={18}/><span class="ellipsis">选择目标节点</span><button title="取消连线" onclick={()=>{clearLink();stageFocus()}}>取消<small>Esc</small></button>
+ <MoveRight size={18}/><span class="ellipsis">{branchMode?'选择要挂到当前节点下的子主题':'选择目标节点'}</span><button title="取消连线" onclick={()=>{clearLink();stageFocus()}}>取消<small>Esc</small></button>
  {:else if selectedAux}
  <span>{selectedAux.startsWith('tree:')?'分支线':'资料关系线'}</span>
- <small>拖动调整弯曲</small>
+ {#if treeTarget}<button title="删除分支线" onclick={()=>disconnect(selectedAux)}><Icon name="Trash2"/>删除分支线</button>{/if}
  <button title="重置弯曲" disabled={!b.bends?.[selectedAux]} onclick={()=>setBend(null,selectedAux,null)}><Icon name="Undo2"/>重置弯曲</button>
  {:else if reconnect}
  <small>松开鼠标连接到新节点 · Esc 取消</small>
  {:else if activeFlow}
  <span class="ellipsis endpoint">{labels.get(activeFlow.from)}</span><MoveRight size={16}/><span class="ellipsis endpoint">{labels.get(activeFlow.to)}</span>
- <button title="编辑连线" onclick={()=>editEdge()}><Icon name="Pencil"/><span class="ellipsis endpoint">{activeFlow.label}</span></button>
+ <button title="编辑连线" onclick={()=>editEdge()}><Icon name="Pencil"/><span class="ellipsis endpoint">{activeFlow.label||'添加文字'}</span></button>
  <button title="重置弯曲" disabled={!activeFlow.bend} onclick={()=>setBend(activeFlow,'',null)}><Icon name="Undo2"/><span class="endpoint">重置弯曲</span></button>
  <button title="反转方向" onclick={()=>reverseEdge(activeFlow)}><Icon name="RefreshCw"/></button>
  <button title="删除连线" onclick={()=>deleteEdge()}><Icon name="Trash2"/></button>
  {:else}
  <span class="ellipsis" style="max-width:135px">{labels.get(cur.id)}</span>
  <button class="connect" title="连接节点" onclick={()=>beginLink(cur)}><MoveRight size={17}/>连线</button>
+ <button title="连接已有子主题" onclick={()=>beginLink(cur,null,true)}><Icon name="GitBranch" size={16}/>分支</button>
  <button title="改名 F2" onclick={()=>rename()}><Icon name="Pencil"/></button>
  <button title={cur.lock?'解除锁定':'锁定位置'} onclick={e=>{if(e.detail<2)toggle(cur,'lock')}}><Icon name={cur.lock?'LockKeyhole':'UnlockKeyhole'}/></button>
- {#if details}<button onclick={()=>go(p.id,1,details.id)}>详情</button><button title="建立资料关系" onclick={()=>relate(details)}>建立关系</button>{/if}
+ {#if details&&!available(details)}<button onclick={()=>relocate(null,details)}>重新定位原件</button>{:else if details}<button onclick={()=>go(p.id,1,details.id)}>详情</button><button title="建立资料关系" onclick={()=>relate(details)}>建立关系</button>{/if}
  {#if cur.file&&!details}<button onclick={()=>openNode(cur)}>恢复引用</button>{/if}
  {#if cur.studyId}<button onclick={()=>openNode(cur)}>查看研究阶段</button>{/if}
  {#if cur.event}<button onclick={()=>openNode(cur)}>{eventById.get(cur.event)?.removed?'恢复事件':'查看事件'}</button>{/if}
@@ -841,7 +1058,7 @@
  </div></div>
  </div>
 <style>
-.work,.area,.stagebox{flex:1;min-height:0;min-width:0;display:flex}.work{flex-direction:column}.bar{padding:9px 14px;background:var(--panel);border-bottom:1px solid var(--rule);overflow:auto;gap:5px}.bar input,.bar select{width:132px;flex-shrink:1}.bar button,.floating button{padding:0 8px}.shelf{padding:10px;background:var(--panel);border-right:1px solid var(--rule);overflow:auto}.shelf>button,.shelf>input{width:100%;justify-content:start;font-size:13px}.shelf .switch{display:flex}.switch button{flex:1}.stagebox{position:relative;overflow:hidden;background-image:radial-gradient(var(--rule) 1px,transparent 1.3px);background-size:18px 18px;cursor:crosshair}.world.glide{transition:transform .28s cubic-bezier(.2,.88,.2,1)}.world{position:absolute;transform-origin:0 0}.node{display:flex;align-items:center;gap:7px;position:absolute;transform:translate(-50%,-50%);border:1px solid var(--rule);border-radius:8px;background:var(--panel);padding:10px 14px;max-width:225px;width:max-content;cursor:move;font-weight:500}.node.chosen{outline:2px solid var(--accent);outline-offset:3px}.node.center{background:#17675f;color:white;font-size:17px;padding:12px 16px}.node button{height:20px;padding:0}.floating{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);background:var(--panel);padding:6px 10px;border-radius:10px;border:1px solid var(--rule);box-shadow:0 4px 18px #223c3210;cursor:default}
+.work,.area,.stagebox{flex:1;min-height:0;min-width:0;display:flex}.work{flex-direction:column}.bar{padding:9px 14px;background:var(--panel);border-bottom:1px solid var(--rule);overflow:auto;gap:5px}.bar input,.bar select{width:132px;flex-shrink:1}.bar button,.floating button{padding:0 8px}.shelf{padding:10px;background:var(--panel);border-right:1px solid var(--rule);overflow:auto}.shelf>button{width:100%;justify-content:start;font-size:13px}.shelf .switch{display:flex}.switch button{flex:1}.stagebox{position:relative;overflow:hidden;background-image:radial-gradient(var(--rule) 1px,transparent 1.3px);background-size:18px 18px;cursor:crosshair}.world.glide{transition:transform .28s cubic-bezier(.2,.88,.2,1)}.world{position:absolute;transform-origin:0 0}.node{display:flex;align-items:center;gap:7px;position:absolute;transform:translate(-50%,-50%);border:1px solid var(--rule);border-radius:8px;background:var(--panel);padding:10px 14px;max-width:225px;width:max-content;cursor:move;font-weight:500}.node.chosen{outline:2px solid var(--accent);outline-offset:3px}.node.center{background:#17675f;color:white;font-size:17px;padding:12px 16px}.node button{height:20px;padding:0}.floating{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);background:var(--panel);padding:6px 10px;border-radius:10px;border:1px solid var(--rule);box-shadow:0 4px 18px #223c3210;cursor:default}
 .work{container-type:inline-size}
 .bar{flex-shrink:0}
 .bar input,.bar select{min-width:98px}
@@ -870,7 +1087,7 @@
 .material-link span{max-width:100%}
 .material-link small,.floating .connect{color:var(--accent);font-weight:600}
 .flow,.aux{cursor:grab}
-.aux.active>path:first-of-type:not(.relation-hit),.aux:hover>path:first-of-type:not(.relation-hit),.aux:is(.active,:hover) .relation-hit+path{stroke:var(--accent);opacity:1;stroke-width:3}
+.aux:is(.active,:hover)>path:first-of-type:not(.relation-hit),.aux:is(.active,:hover) .relation-hit+path{opacity:1;stroke-width:3.4;filter:drop-shadow(0 0 3px var(--sel))}
 .aux text{pointer-events:all}
 .branch-hit,.relation-hit{pointer-events:stroke;stroke:transparent;fill:none}
 .endpoint-handle{pointer-events:all;stroke:var(--accent);stroke-width:2;fill:var(--panel);cursor:crosshair}
@@ -879,32 +1096,55 @@
 .bending,.bending .flow,.bending .aux{cursor:grabbing}
 .linking :is(.aux text,.branch-hit,.relation-hit,.endpoint-handle){pointer-events:none}
 .editing .node.linked .flow-port{visibility:hidden;pointer-events:none}
-.flow-path{fill:none;stroke:var(--accent);stroke-width:2.1;opacity:.82}
+.flow-path{fill:none;stroke:var(--flow-color);stroke-width:2.1;opacity:.82}
 .flow-hit{pointer-events:stroke;fill:none;stroke:transparent}
-.flow-label{font-size:13px;fill:var(--accent);font-weight:600;paint-order:stroke;stroke:var(--bg);stroke-width:8;stroke-linejoin:round;pointer-events:all}
+.flow-label{font-size:13px;fill:var(--flow-color);font-weight:600;paint-order:stroke;stroke:var(--bg);stroke-width:8;stroke-linejoin:round;pointer-events:all}
 .flow:hover .flow-path,.flow.active .flow-path{opacity:1;stroke-width:3.2}
 .flow.active .flow-label,.flow:hover .flow-label{stroke:var(--sel);stroke-width:10;fill:var(--ink)}
 .stagebox{touch-action:none;user-select:none}
 .stagebox.hand,.stagebox.hand .node{cursor:grab}
-.stagebox.panning,.stagebox.panning .node{cursor:grabbing}
+.stagebox.panning,.stagebox.panning :global(*){cursor:grabbing!important}
 .marquee{position:absolute;pointer-events:none;box-sizing:border-box;border:1px solid var(--accent);border-radius:4px;background:color-mix(in srgb,var(--accent) 12%,transparent);box-shadow:inset 0 0 0 1px #ffffff30}
 .node{touch-action:none}
 .node.linked{border-color:var(--accent)}
 .node.target{outline:3px solid var(--accent);outline-offset:4px}
 .node[data-kind=step]{min-width:134px;justify-content:center;border-color:color-mix(in srgb,var(--accent) 45%,var(--panel));border-radius:9px}
-.node[data-kind=start],.node[data-kind=end]{min-width:90px;justify-content:center;border-radius:30px;padding:9px 22px;background:var(--sel);border:1px solid var(--accent);color:var(--accent)}
-.node[data-kind=end]{background:var(--solid,var(--accent));color:white}
-.node[data-kind=decision]{background:transparent;box-shadow:none;border:none;outline:none;width:180px;height:94px;justify-content:center;padding:0 32px;color:var(--ink)}
+.node[data-kind=start][data-shape=""],.node[data-kind=end][data-shape=""]{min-width:90px;justify-content:center;border-radius:30px;padding:9px 22px;background:var(--sel);border:1px solid var(--accent);color:var(--accent)}
+.node[data-kind=end][data-shape=""]{background:var(--solid,var(--accent));color:white}
+.node:is([data-shape=diamond],[data-shape=""][data-kind=decision]){background:transparent;box-shadow:none;border:none;outline:none;width:180px;height:94px;justify-content:center;padding:0 32px;color:var(--ink)}
 .decision-shape{position:absolute;left:0;top:0;z-index:-1;fill:color-mix(in srgb,#ffbd50 16%,var(--panel));stroke:color-mix(in srgb,#d89130 70%,var(--panel));stroke-width:1.7}
-.node[data-kind=decision]:is(.chosen,.target,.linked) .decision-shape{stroke:var(--accent);stroke-width:3}
-.node .flow-port{position:absolute;right:-19px;top:50%;transform:translateY(-50%);width:24px;height:24px;border-radius:50%;border:2px solid var(--panel);background:var(--solid,var(--accent));color:white;cursor:crosshair;opacity:0;pointer-events:none}
+.node:is([data-shape=diamond],[data-shape=""][data-kind=decision]):is(.chosen,.target,.linked) .decision-shape{stroke:var(--accent);stroke-width:3}
+.node[data-kind][data-shape=rect]{border-radius:2px}
+ .node[data-kind][data-shape=round]{border-radius:13px}
+ .node[data-kind][data-shape=pill]{border-radius:999px;padding-inline:20px}
+ .node[data-kind][data-shape=oval]{border-radius:50%;padding:18px 25px}
+ .node.tinted[data-shape][data-kind]{color:var(--node-ink);background:var(--node-fill);border-color:color-mix(in srgb,var(--node-ink) 15%,var(--node-fill))}
+ .node.tinted[data-kind]:is([data-shape=diamond],[data-shape=""][data-kind=decision]){background:transparent}
+ .node.tinted .decision-shape{fill:var(--node-fill)}
+ .node.tinted button.quiet{color:inherit}
+ .node[data-kind][data-shape]{min-width:0;max-width:none;min-height:0;box-sizing:border-box;justify-content:center;padding:0}
+ .nodeBody{display:flex;align-items:center;justify-content:center;gap:6px;width:max-content;flex:none;line-height:1.32;text-align:center}
+ .nodeBody :global(svg){flex:none}
+ .nodeBody button.quiet{width:16px;flex:none;padding:0}
+ .nodeCopy{min-width:min-content;overflow-wrap:anywhere;white-space:normal;text-wrap:balance}
+ .nodeTitle{font:inherit}
+ .nodeNote{font-size:clamp(11px,.78em,16px);margin-top:2px;opacity:.85}
+ .node button.sizeHandle{position:absolute;width:var(--handle);height:var(--handle);min-width:0;min-height:0;padding:0;box-shadow:none;background:transparent;border:none;touch-action:none;transform:translate(-50%,-50%);z-index:3}
+ .sizeHandle:before{content:'';position:absolute;inset:15%;border-radius:3px;background:var(--panel);border:1.6px solid var(--accent)}
+ .sizeHandle:hover:before{background:var(--accent)}
+ .sizeHandle[data-corner^=n]{top:0}.sizeHandle[data-corner^=s]{top:100%}
+ .sizeHandle[data-corner$=w]{left:0}.sizeHandle[data-corner$=e]{left:100%}
+ .sizeHandle[data-corner=nw],.sizeHandle[data-corner=se]{cursor:nwse-resize}
+ .sizeHandle[data-corner=ne],.sizeHandle[data-corner=sw]{cursor:nesw-resize}
+ .sizeHint{position:absolute;top:calc(100% + 10px);left:50%;transform:translateX(-50%);padding:3px 8px;white-space:nowrap;font-size:13px;border-radius:6px;color:var(--ink);background:var(--panel);border:1px solid var(--rule);pointer-events:none}
+ .node .flow-port{position:absolute;right:-19px;top:50%;transform:translateY(-50%);width:24px;height:24px;border-radius:50%;border:2px solid var(--panel);background:var(--solid,var(--accent));color:white;cursor:crosshair;opacity:0;pointer-events:none}
 .node:hover,.node.chosen{z-index:2}
 .node:hover .flow-port,.node.chosen .flow-port{opacity:1;pointer-events:auto}
 .node .flow-port:hover:not(:disabled){background:var(--ink);color:var(--panel)}
 .linking .node,.stagebox.linking{cursor:crosshair}
 .linking .node .flow-port{visibility:hidden;pointer-events:none}
 .linking .flow-hit,.linking .flow-label{pointer-events:none}
-.floating{width:max-content;max-width:calc(100% - 16px);gap:4px;overflow:auto}
+.floating{z-index:4;width:max-content;max-width:calc(100% - 16px);gap:4px;overflow:auto}
 .floating>.ellipsis{padding:0 6px}
 .floating .removeSelected{color:var(--danger,#c13f49)}.floating .removeSelected:hover{background:color-mix(in srgb,currentColor 9%,transparent)}
 .floating>b{white-space:nowrap;padding:0 5px}

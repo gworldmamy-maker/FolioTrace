@@ -1,8 +1,10 @@
 <script>
  import {onMount,tick} from 'svelte'
  import {colors} from './themes'
+ import {available,missingOriginal,browsingRoots} from './availability.mjs'
  import {operate} from './controlActions.mjs'
  import {inspectUI,interact} from './controlUI.mjs'
+ import WindowControls from './WindowControls.svelte'
  import UpdateSettings from './UpdateSettings.svelte'
  import AgentSettings from './AgentSettings.svelte'
  import {directoryMap} from './directoryMap'
@@ -59,11 +61,18 @@
  const notify=s=>{toast=s;clearTimeout(timer);timer=setTimeout(()=>toast='',3800)}
  const failure=e=>notify(e.message||String(e))
  const save=()=>call('save',data)
+ async function chooseLocation(){
+  const target=await call('chooseLocation')
+  if(!target)return
+  confirmBox('更改资料库位置','将资料库、恢复库和版本快照复制到 '+target+'。校验通过后将重启 FolioTrace。原库保留为备份，关联的项目文件保持原位。',async()=>{
+   try{await task('正在迁移资料库','moveLibrary',target)}catch(e){failure(e)}
+  })
+ }
  async function reload(all=true){
  let r=await call('load')
  if(!ready&&r.unresolvedMoves)notify('有 '+r.unresolvedMoves+' 份原件移动待核对，请连接原磁盘后重新扫描')
  data=r.data;data.cats.forEach((c,i)=>c.color??=catColors[i%catColors.length]);versions=r.versions;dir=r.dir;storage=r.base;libraries=r.libraries;free=r.free
- if(all)await refresh(!ready)
+ if(all)await refresh()
  }
  async function refreshFolders(){directories=await call('directories')}
  async function refresh(check=false){files=await call('files',check);await refreshFolders()}
@@ -90,14 +99,25 @@
    if(!brief){
     const pr=projects.find(x=>x.id===q.project_id),map=pr?.boards.find(b=>b.id===q.board_id)
     const object=q.name||q.title||q.label||map?.nodes.find(n=>n.id===q.node_id)?.label||catalog.byProject.get(q.project_id)?.get(q.file_id||q.file_ids?.[0])?.name||pr?.events.find(e=>e.id===q.event_id)?.title||map?.flows?.find(f=>f.id===q.flow_id)?.label||map?.name||q.relative||q.page||q.action||''
-    const action=({node:'编辑节点',flow:'编辑连线',event:'更新事件',update_project:'修改项目',create_project:'新建项目',update_files:'修改资料',interact:'操作界面',disk:'操作原件',canvas:'修改画布',navigate:'切换页面',read_sources:'阅读资料',group:'修改分组',category:'修改分类',relation:'修改关联',bind:'关联原件',unbind:'解除关联',snapshot:'版本快照',preview:'预览资料'})[key]||label.split('，')[0]
+    const action=({board_screenshot:'截取画布',research_map:'绘制研究过程',branch:'编辑分支',board_action:'操作画布',move_library:'迁移资料库',purge_project:'永久删除项目记录',node:'编辑节点',flow:'编辑连线',event:'更新事件',update_project:'修改项目',create_project:'新建项目',update_files:'修改资料',interact:'操作界面',disk:'操作原件',canvas:'修改画布',navigate:'切换页面',read_sources:'阅读资料',group:'修改分组',category:'修改分类',relation:'修改关联',bind:'关联原件',unbind:'解除关联',snapshot:'版本快照',preview:'预览资料'})[key]||label.split('，')[0]
     const verb=({move:'移动',rename:'改名',trash:'回收',mkdir:'新建目录',import:'导入',create:'新建',remove:'移除',layout:'排版',restore:'恢复'})[q.action]
     runningAgent=[verb||action,pr?.name,object].filter(Boolean).join(' · ')
     entry={text:runningAgent,time:new Date().toLocaleTimeString('zh-CN',{hour12:false}),status:'执行中'}
     activity=[entry,...activity.slice(0,79)]
     await tick()
    }
-   if(key==='state')value=agentState()
+   if(key==='board_screenshot'){
+    if(modal)throw Error('请先关闭对话框')
+    const id=q.project_id||pid,pr=projects.find(a=>a.id===id&&!a.removed)
+    const current=pid===id&&tab===2?agentView?.selection().board_id:null
+    const map=q.board_id||current||pr?.boards[0]?.id
+    if(!pr?.boards.some(b=>b.id===map))throw Error('请选择有效项目和画布')
+    if(map!==current)await agentShow(id,2,'',map)
+    await tick()
+    if(agentView?.selection().board_id!==map)throw Error('画布已切换，请重试')
+    value=await agentView.screenshot(q)
+   }
+   else if(key==='state')value=agentState()
    else if(key==='activity')value=activity
    else if(key==='ui')value={...inspectUI(q),state:agentState()}
    else if(key==='interact'){
@@ -128,7 +148,10 @@
     }
     await tick();value=agentState()
    }else{
-    value=await operate(key,q,{token,data,files,directories,versions,modal,inspect,show:agentShow,
+    value=await operate(key,q,{token,data,files,directories,versions,modal,inspect,show:agentShow,task,boardAction:async(id,map,q)=>{
+       if(pid!==id||tab!==2||agentView?.selection().board_id!==map)await agentShow(id,2,'',map)
+       await tick();return agentView.command(q)
+     },
      commit:async()=>{data=data;await save()},refresh:()=>reload(),folder:async(root,path)=>{await tick();await filesView?.revealImport(root,path)}})
    }
   }catch(e){error=e.message||String(e)}
@@ -165,11 +188,32 @@
  if(r.update){handleUpdate(r.update);return}
  if(r.control){remote(r.control).catch(failure);return}
  if(r.changed){if(r.changed===pid)scheduleRefresh();return}
- if(r.watchError){if(r.watchError===pid){watching=false;notify('部分原始目录无法监听，请检查连接后重新扫描')}return}
+ if(r.watchError){if(r.watchError===pid){watching=false;scheduleRefresh()}return}
  count=r.count;if(busy==='索引资料'&&count===25)refresh()})
  window.addEventListener('unhandledrejection',e=>{failure(e.reason);e.preventDefault()})
- reload().then(async()=>{ready=true;call('updateStatus').then(handleUpdate).catch(failure);enabled=(await call('agentSettings')).enabled}).catch(e=>fatal=e.message)
+ openLibrary()
  })
+ let opening=false
+ async function openLibrary(){
+  if(opening||ready)return
+  opening=true;fatal=''
+  try{
+   const deadline=Date.now()+15000
+   for(;;){
+    try{await reload();break}
+    catch(e){
+     if(e.message!=='资料库正忙，请稍后重试')throw e
+     if(Date.now()>=deadline){fatal='暂时无法打开项目，请稍后再试。';return}
+     await new Promise(resolve=>setTimeout(resolve,450))
+    }
+   }
+   ready=true
+   call('checkRoots').then(changed=>{if(changed)scheduleRefresh()}).catch(failure)
+   call('updateStatus').then(handleUpdate).catch(failure)
+   call('agentSettings').then(s=>enabled=s.enabled).catch(failure)
+  }catch(e){fatal=e.message||String(e)}
+  finally{opening=false}
+ }
  async function task(label,key,...args){
  if(busy)throw Error('请等待当前任务结束')
  busy=label;count=0
@@ -194,18 +238,26 @@
  try{const active=await call('watch',id);if(watchKey===key)watching=active}catch(e){failure(e)}
  }
  $: if(ready)watchProject(JSON.stringify([pid,p?.roots,data.settings.ignore]),pid)
- $: pf=files.filter(a=>a.pid===pid&&!a.hidden)
+ $: references=files.filter(a=>a.pid===pid&&!a.hidden)
+ $: browsable=files.filter(a=>!a.hidden&&available(a))
+ $: pf=browsable.filter(a=>a.pid===pid)
+ $: visibleRoots=browsingRoots(p?.roots||[],pf,directories)
+ $: existing=new Set(pf.map(a=>a.id))
+ $: if(selected&&!existing.has(selected))selected=''
+ $: if(checked.some(id=>!existing.has(id)))checked=checked.filter(id=>existing.has(id))
  $: pv=versions.filter(v=>v.pid===pid)
  $: current=pf.find(a=>a.id===selected)
  $: tree=cat?[cat,...flatten(data.cats,cat).map(c=>c.id)]:[]
  $: cards=projects.filter(a=>page==='已移除'?a.removed:!a.removed&&!!a.archived===(page==='已归档')&&(!cat||tree.includes(a.cat))).sort((a,b)=>Number(!!b.pin)-Number(!!a.pin)||(order==='名称'?a.name.localeCompare(b.name,'zh-CN'):order==='创建时间'?b.created-a.created:(b.visited||b.created)-(a.visited||a.created)))
  $: sections=partition(cards,grouping)
- $: recents=(data?.recent||[]).filter(x=>projects.some(a=>a.id===x.pid&&!a.removed)&&catalog.byProject.get(x.pid)?.get(x.id)?.hidden===0)
+ $: recents=(data?.recent||[]).filter(x=>{
+  const a=catalog.byProject.get(x.pid)?.get(x.id)
+  return a&&!a.hidden&&available(a,x.ver)&&projects.some(pr=>pr.id===x.pid&&!pr.removed)
+ })
  $: history=p?.events.filter(e=>filter==='已移除'?e.removed:!e.removed&&(!filter||e.type===filter)).sort((a,b)=>!a.date&&!b.date?b.recorded-a.recorded:!a.date?1:!b.date?-1:(sortDesc?-1:1)*a.date.localeCompare(b.date)||b.recorded-a.recorded)||[]
- $: allPub=Array.from(new Set(data?.public||[])).map(id=>catalog.byId.get(id)).filter(Boolean)
- $: results=modal==='搜索'?search(query,scope,arch,from,to,tag,hasV,projects,files,versions):[]
- $: existing=new Set(pf.map(a=>a.id))
- $: pool=['关联资料','引用已有资料','建立关系','选择快照资料'].includes(modal)?files.filter(x=>!x.hidden&&(modal==='引用已有资料'?x.pid!==pid&&!project(x.pid)?.removed&&!existing.has(x.id):x.pid===pid&&x.id!==draft.exclude)&&match(query,x.name,x.alias,x.tags,x.rel,project(x.pid)?.name,data.public.includes(x.id)?'公共资料':'')):[]
+ $: allPub=Array.from(new Set(data?.public||[])).map(id=>catalog.byId.get(id)).filter(a=>a&&!a.hidden&&available(a))
+ $: results=modal==='搜索'?search(query,scope,arch,from,to,tag,hasV,projects,browsable,versions):[]
+ $: pool=['关联资料','引用已有资料','建立关系','选择快照资料'].includes(modal)?browsable.filter(x=>(modal==='引用已有资料'?x.pid!==pid&&!project(x.pid)?.removed&&!existing.has(x.id):x.pid===pid&&x.id!==draft.exclude)&&match(query,x.name,x.alias,x.tags,x.rel,project(x.pid)?.name,data.public.includes(x.id)?'公共资料':'')):[]
  function project(id){return data.projects.find(x=>x.id===id)}
  function file(id,pr=pid){return catalog.byProject.get(pr)?.get(id)||catalog.byId.get(id)}
  function partition(cards,k){
@@ -245,6 +297,7 @@
  if(!f)return notify('未找到项目中的资料引用')
  if(f.hidden>=2)return notify('此来源已解除关联，可在「关联资料」重新添加')
  if(f.hidden)return confirmBox('恢复引用','“'+(f.alias||f.name)+'”已从项目移除。恢复引用并定位？',async()=>{await call('info',id,[id2],{hidden:0});await refresh();go(id,view,id2)})
+ if(!available(f))return inspect(f,null)
  jumpToken++
  }
  if(view===3&&id2){
@@ -261,7 +314,9 @@
  async function jump(id){await tick();document.getElementById('item'+id)?.scrollIntoView({block:'center'})}
  function changeTab(i){if(i!==tab){remember();checked=[];selected=''}tab=i;p.view=i;filter='';save()}
  async function update(a,key,value){a[key]=value;data=data;await save()}
- function promptBox(label,value,cb,desc=''){
+ let allowBlank=false
+ function promptBox(label,value,cb,desc='',blank=false){
+ allowBlank=blank
  back=modal;modal='填写';title=label;msg=desc;answer=value;replaceFn=cb;focus()
  }
  function confirmBox(label,desc,cb){
@@ -401,11 +456,11 @@
   async function scan(){
  if(!p.roots.length)return binding()
  let id=pid
- try{let r=await task('索引资料','scan',id,false);if(r.errors.length)errors('部分路径未能读取',r.errors);else notify('索引完成，共 '+r.count+' 份资料')}finally{await reload()}
+ try{let r=await task('索引资料','scan',id,false);if(r.errors.length)errors('部分路径未能读取',r.errors);else notify('刷新完成')}finally{await reload()}
  }
  function errors(label,list){title=label;jobErrors=list;modal='任务详情'}
  async function relocate(r,a){
- let res=await call('map',pid,r?.id,a?.id)
+ let res=await call('map',a?.source||a?.pid||pid,r?.id,a?.id)
  if(res){draft=res;picks=res.matches.filter(x=>x.reason==='文件 ID 一致').map(x=>x.id);modal='重新定位'}
  }
  async function info(ids,patch){
@@ -450,7 +505,13 @@
  }
  if(modal==='引用已有资料'){
  if(new Set(picks.map(x=>x.split(':')[1])).size!==picks.length)return notify('同一份资料请选择一个来源项目')
- for(let key of picks){let [source,id]=key.split(':');await call('reference',pid,id,source,draft[key]||'')}
+ for(const key of picks){
+  const [source,id]=key.split(':')
+  const a=catalog.byProject.get(source)?.get(id)
+  const snapshot=missingOriginal(a)?a.ver:draft[key]||''
+  const owner=snapshot?versions.find(v=>v.id===snapshot)?.pid:source
+  await call('reference',pid,id,owner||source,snapshot)
+ }
  await refresh();modal='';selected=picks[0]?.split(':')[1];jumpToken++;notify('已加入项目资料');return
  }
  const prior=new Map(eventItems.map(x=>[x.id,x]))
@@ -476,7 +537,7 @@
  let v=await task('保存并校验快照','snapshot',pid,form.title,form.eventId,eventItems)
  await reload(false);modal='';activeV=v.id;changeTab(4);await jump(v.id);notify('已保存 '+v.items.length+' 份文件的快照')
  }
- function deliver(v){batchPage=0;draft=v;picks=v.items.filter(a=>!a.source&&a.role==='对外文件').map(a=>a.id);modal='生成交付包'}
+ function deliver(v){batchPage=0;draft=v;picks=v.items.filter(a=>!a.source&&!a.formerSource&&a.role==='对外文件').map(a=>a.id);modal='生成交付包'}
  function search(q,scope,arch,from,to,tag,snap,ps,fs,vs){
  let results=[],has=new Set(vs.flatMap(v=>v.items.map(i=>i.id)))
  let available=new Map(ps.filter(a=>!a.removed&&(arch||!a.archived)&&(!scope||scope===a.id)).map(a=>[a.id,a]))
@@ -558,13 +619,31 @@
  notify('项目已移除，可在侧栏恢复')
  })
  }
+ function askPurge(a){
+  if(!a.removed||modal||busy)return
+  context=null;draft={id:a.id,name:a.name,boards:a.boards.length+(a.removedBoards?.length||0),events:a.events.length,versions:versions.filter(v=>v.pid===a.id).length}
+  modal='永久删除项目'
+ }
+ async function purgeProject(){
+  if(busy||modal!=='永久删除项目')return
+  const id=draft.id
+  busy='正在永久删除项目'
+  try{
+   await call('purgeProject',id)
+   backList=backList.filter(x=>x.pid!==id);future=future.filter(x=>x.pid!==id)
+   modal='';draft={}
+   await reload()
+   notify('项目已永久删除，磁盘文件已保留')
+  }finally{busy=''}
+ }
  function projectKey(e,a){
- if(e.target!==e.currentTarget||e.isComposing||modal||busy||a.removed)return
+ if(e.target!==e.currentTarget||e.isComposing||modal||busy||e.repeat)return
+ if(a.removed){if(e.key==='Delete'){e.preventDefault();askPurge(a)}return}
  if(e.key==='F2'){e.preventDefault();editProject(a)}
  if(e.key==='Delete'){e.preventDefault();removeProject(a)}
  }
  function projectMenu(e,a){
- menuAt(e,a.name,a.removed?[['Undo2','恢复项目',()=>restoreProject(a)]]:[
+ menuAt(e,a.name,a.removed?[['Undo2','恢复项目',()=>restoreProject(a)],null,['Trash2','永久删除…',()=>askPurge(a),true]]:[
  a.id!==pid&&['FolderOpen','打开项目',()=>go(a.id)],
  ['Pencil','编辑项目',()=>editProject(a)],
  ['Pin',a.pin?'取消置顶':'置顶项目',()=>update(a,'pin',!a.pin)],null,
@@ -711,8 +790,8 @@
  menuAt(e,a.alias||a.name,[
  ['Eye','预览资料',()=>inspect(a)],
  /\.(pdf|txt|png|jpe?g|webp|docx?|pptx?|xlsx?|csv|dwg|dxf|step|stp|sldprt|sldasm|slx|ame|mat)$/i.test(a.name)&&['ExternalLink',a.ver?'打开临时副本':'打开当前文件',()=>openFile(a)],
- ['FolderOpen','在文件夹中定位',()=>openFile(a,'show',null)],
- ['Copy','复制原件路径',()=>openFile(a,'path',null)],null,
+ !missingOriginal(a)&&['FolderOpen','在文件夹中定位',()=>openFile(a,'show',null)],
+ !missingOriginal(a)&&['Copy','复制原件路径',()=>openFile(a,'path',null)],null,
  ['Pencil','编辑资料信息',()=>editFile(a)],
  ...diskRows(a,filesView?.parentOf(a)),null,
  ['Pin',a.pin?'取消固定':'固定资料',()=>info([a.id],{pin:!a.pin})],
@@ -725,8 +804,8 @@
  }
  function otherFileMenu(e,a,mode,v=a.ver){
  menuAt(e,a.alias||a.name,[
- ['Eye',v?'查看副本':'预览资料',()=>inspect(a,v)],['FolderOpen','查看关联',()=>go(a.pid,1,a.id)],
- ['Copy','复制原件路径',()=>openFile(a,'path',null)],
+ ['Eye',v?'查看副本':'预览资料',()=>inspect(a,v)],missingOriginal(a)?['MapPin','重新定位原件',()=>relocate(null,a)]:['FolderOpen','查看关联',()=>go(a.pid,1,a.id)],
+ !missingOriginal(a)&&['Copy','复制原件路径',()=>openFile(a,'path',null)],
  mode==='public'&&['Link2','引用到项目',()=>{draft=a;modal='引用到项目'}],
  mode==='public'&&['Trash2','移出公共资料',()=>update(data,'public',data.public.filter(x=>x!==a.id)),true],
  mode==='recent'&&['Trash2','移出最近浏览',()=>update(data,'recent',data.recent.filter(x=>x.id!==a.id||x.pid!==a.pid)),true]])
@@ -755,16 +834,27 @@
  async function recover(){
  let r=await task('恢复并核验','recover');if(r){libraries=r.libraries;draft=r;modal='恢复核验完成'}
  }
- function last(a){return a.events.filter(e=>!e.removed).sort((u,v)=>v.date.localeCompare(u.date))[0]?.title||file(recents.find(x=>x.pid===a.id)?.id,a.id)?.name||(files.some(x=>x.pid===a.id&&!x.hidden)?'查看项目资料':'尚未添加资料')}
+ function last(a){return a.events.filter(e=>!e.removed).sort((u,v)=>v.date.localeCompare(u.date))[0]?.title||file(recents.find(x=>x.pid===a.id)?.id,a.id)?.name||(browsable.some(x=>x.pid===a.id)?'查看项目资料':'尚未添加资料')}
 </script>
 <svelte:window onwheel={e=>{if(context&&!popup?.contains(e.target))context=null}} onkeydown={keys} onblur={()=>context=null} onresize={()=>{context=null;if(innerWidth>=1280)expanded=false}} oncontextmenu={e=>{if(!e.target.closest('input:not([type=checkbox]):not([type=radio]),textarea,[contenteditable="true"]'))e.preventDefault()}} onpointerdown={e=>{if(!e.target.closest('.commandMenu'))context=null}} ondragover={e=>e.preventDefault()} ondrop={dropFiles}/>
 
 
-{#if !ready}<div class="empty">{fatal||'正在打开本地资料库…'}</div>{:else}
+{#if !ready}
+ <main class="shell libraryStartup" style={colors(skin,night)} class:dark={data?night:osDark} data-tauri-drag-region="deep">
+  <WindowControls/>
+  <section aria-live="polite">
+   <div class="wordmark"><img src={logo} alt="" width="46" height="46"/>FolioTrace</div>
+   {#if fatal}<p>{fatal}</p>
+    <button class="primary" onclick={openLibrary} disabled={opening}><Icon name="RefreshCw" size={15}/>重新尝试</button>
+   {:else}<div class="launchProgress" role="progressbar" aria-label="启动中"></div>{/if}
+  </section>
+ </main>
+{:else}
 <div class="shell" class:expanded style={colors(skin,night)} class:dark={night} class:collapsed class:compact={skin.compact} class:reduce={skin.reduce} class:opaque={skin.opaque}>
+<WindowControls/>
 {#if expanded}<div class="railShade" onclick={()=>expanded=false}></div>{/if}
 <aside class="rail" inert={!!modal||!!busy}>
- <div class="brand"><button title="展开导航" class="brandIcon quiet" onclick={()=>{if(innerWidth<1280)expanded=!expanded;else collapsed=false}}><img src={logo} width="32" alt="FolioTrace"/></button><strong style="font-size:19px;letter-spacing:-.6px">FolioTrace</strong><button class="quiet" title="折叠侧栏" onclick={()=>{if(expanded)expanded=false;else collapsed=!collapsed}}><Icon name="PanelLeft"/></button></div>
+ <div class="brand" data-tauri-drag-region="deep"><button title="展开导航" class="brandIcon quiet" onclick={()=>{if(innerWidth<1280)expanded=!expanded;else collapsed=false}}><img src={logo} width="32" alt="FolioTrace"/></button><strong style="font-size:19px;letter-spacing:-.6px">FolioTrace</strong><button class="quiet" title="折叠侧栏" onclick={()=>{if(expanded)expanded=false;else collapsed=!collapsed}}><Icon name="PanelLeft"/></button></div>
  {#each nav as n,i}
  <button class:active={!pid&&page===n&&!cat} title={n} onclick={()=>home(n)}><Icon name={icons[i]}/><span>{n}</span></button>
  {/each}
@@ -776,13 +866,13 @@
  <div class="local"><Icon name="HardDrive" size={15}/><span>本地资料库</span><i></i></div>
 </aside>
 <main inert={!!modal||!!busy} onpointerdown={()=>agentPanel=false}>
- <header>
+ <header data-tauri-drag-region="deep" class:desktop={!!window.__TAURI__}>
  <div class="row historyNav"><button class="quiet" disabled={!backList.length} title="返回  Alt + ←" onclick={()=>navigate()}><Icon name="ChevronLeft" size={19}/></button><button class="quiet" disabled={!future.length} title="前进  Alt + →" onclick={()=>navigate(true)}><Icon name="ChevronRight" size={19}/></button></div>
  <button class="quiet crumb" onclick={()=>home()}>我的项目</button>
  {#if pid||page!=='全部项目'||cat}<Icon name="ChevronRight" size={14}/><b class="ellipsis">{p?.name||cats.find(c=>c.id===cat)?.name||page}</b>{/if}
  <div class="grow"></div>
  {#if enabled}<button data-agent-lock class="agentPulse" class:running={!!runningAgent} title="Agent 操作记录" onpointerdown={e=>e.stopPropagation()} onclick={()=>agentPanel=!agentPanel}><i></i><span class="ellipsis">{runningAgent||activity[0]?.text||'AI 控制已开启'}</span></button>{/if}
- <button class="quiet themeBtn" title="外观与主题色" onclick={()=>{draft=structuredClone(data.settings);modal='外观'}}><Icon name="Palette" size={18}/></button><button class="search" onclick={find}><Icon name="Search"/>搜索项目、文件、事件<kbd>Ctrl K</kbd></button>
+ <button class="quiet themeBtn" title="外观与主题色" onclick={()=>{draft=structuredClone(data.settings);modal='外观'}}><Icon name="Palette" size={18}/></button><button class="search" title="搜索项目、文件、事件" aria-label="搜索项目、文件、事件" onclick={find}><Icon name="Search"/><span class="ellipsis">搜索项目、文件、事件</span><kbd>Ctrl K</kbd></button>
  {#if !pid}{#if projects.length||page!=='全部项目'}<button class="primary" onclick={()=>editProject()}><Icon name="Plus"/>新建项目</button>{/if}{:else}<button class="primary" onclick={()=>eventEdit(null,checked)}><Icon name="Plus"/>记录事件</button>{/if}
  </header>
  {#if !pid}
@@ -818,7 +908,10 @@
  {#if !a.removed}<button class="quiet" class:accent={a.pin} title={a.pin?'取消置顶':'置顶'} onclick={e=>{e.stopPropagation();update(a,'pin',!a.pin)}}><Icon name="Pin" size={15}/></button>{/if}
  <button class="quiet cardMore" title="项目操作" aria-haspopup="menu" onclick={e=>projectMenu(e,a)}><Icon name="MoreHorizontal" size={18}/></button></div>
  <div class="ellipsis muted">{last(a)}</div><div class="row small"><span class="stage">{a.stage}</span><div class="grow"></div>{fmt(a.visited||a.created)}</div>
- {#if a.removed}<button onclick={e=>{e.stopPropagation();restoreProject(a)}}>恢复</button>{/if}
+ {#if a.removed}<div class="row removedActions">
+ <button onclick={e=>{e.stopPropagation();restoreProject(a)}}><Icon name="Undo2" size={14}/>恢复</button>
+ <button class="quiet purge" onclick={e=>{e.stopPropagation();askPurge(a)}}><Icon name="Trash2" size={14}/>永久删除</button>
+ </div>{/if}
  </div></article>{/each}
  </div>
  {/each}
@@ -850,12 +943,12 @@
  {#each projects.filter(a=>!a.removed&&(p.related.includes(a.id)||a.related.includes(pid))) as a}<button class="quiet line" oncontextmenu={e=>projectMenu(e,a)} onclick={()=>go(a.id)}>{a.name}</button>{:else}<small>暂无关联</small>{/each}</div>
  </div></section>
  {:else if tab===1}
- <Files {detachRoot} {diskRows} {diskAction} {watching} bind:this={filesView} {importExternal} {mapFolder} {newFolder} {moveFiles} {directories} {sendToBoard} {openBoard} {menuAt} {confirmBox} {removeGroup} {jumpToken} {p} {pf} {files} {versions} {data} bind:selected bind:checked {info} {editFile} {relate} {reference} {inspect} {binding} {scan} {addGroup} {renameGroup} {openFile} {contextMenu} {eventEdit} {snap} {relocate} {go} {update} {notify}/>
+ <Files {detachRoot} {diskRows} {diskAction} {watching} bind:this={filesView} {importExternal} {mapFolder} {newFolder} {moveFiles} {directories} {sendToBoard} {openBoard} {menuAt} {confirmBox} {removeGroup} {jumpToken} {p} roots={visibleRoots} {pf} files={browsable} {versions} {data} bind:selected bind:checked {info} {editFile} {relate} {reference} {inspect} {binding} {scan} {addGroup} {renameGroup} {openFile} {contextMenu} {eventEdit} {snap} {relocate} {go} {update} {notify}/>
  {:else if tab===2}
- <Board {detachRoot} {directories} {watching} {binding} bind:this={agentView} {boardRequest} {menuAt} {confirmBox} {p} {pf} {data} {save} {inspect} {go} {relate} {reference} {promptBox} {notify} {versions} {openFile}/>
+ <Board {detachRoot} {directories} {watching} {binding} bind:this={agentView} {boardRequest} {menuAt} {confirmBox} {p} roots={visibleRoots} {relocate} pf={references} onlineFiles={pf} {data} {save} {inspect} {go} {relate} {reference} {promptBox} {notify} {versions} {openFile}/>
  {:else if tab===3}
  <section class="page"><div class="row"><h2>项目历程</h2><div class="grow"></div><select bind:value={filter}><option value="">所有事件</option>{#each etypes as t}<option>{t}</option>{/each}<option>已移除</option></select><button onclick={()=>sortDesc=!sortDesc}>{sortDesc?'从新到旧 ↓':'从旧到新 ↑'}</button></div>
- {#if p.research?.length}<Study entries={p.research} {pf} {inspect} {go} boards={p.boards} {openBoard} {focusEvent}/>{/if}
+ {#if p.research?.length}<Study entries={p.research} pf={references} {inspect} boards={p.boards} {openBoard} {focusEvent}/>{/if}
  {#if history.length||!p.research?.length||filter}<div class="timeline">
  {#each history as e,i}
  {@const eventPage=pages[e.id]||0}
@@ -868,7 +961,7 @@
  
  {@render pager(e.items.length,eventPage,n=>pages={...pages,[e.id]:n})}
  {#each e.items.slice(eventPage*batchSize,(eventPage+1)*batchSize) as i}
- {@const a=file(i.id)}
+ {@const a=catalog.byProject.get(pid)?.get(i.id)||catalog.byId.get(i.id)}
  {@const saved=evs.filter(v=>snapshots.get(v.id).has(i.id))}
  {#if a}<div class="line" oncontextmenu={ev=>e.removed?eventMenu(ev,e):otherFileMenu(ev,a,'event',i.ver)}><FileIcon name={a.name}/><div class="grow"><button class="quiet ellipsis" style="max-width:100%" title={a.p} onclick={()=>go(pid,1,i.id)}>{a.alias||a.name}</button><div class="small ellipsis" title={a.p}>{sourcePath(p.roots.find(r=>r.id===a.root)?.p,a.rel)}</div></div><small>{i.role}　{i.locator}</small>
  {#if saved.length||i.ver}<select aria-label="查看留存版本" style="max-width:34%" value="" onchange={e=>{let id=e.target.value;e.target.value='';if(id)inspect(a,id)}}>
@@ -876,7 +969,7 @@
  {#if i.ver}{@const v=versions.find(x=>x.id===i.ver)}<option value={i.ver}>指定版本 · {v?.title} · {fmt(v?.time,true)}</option>{/if}
  {#each saved as v}<option value={v.id}>{v.retro?'补录':'留存'} · {v.title} · {fmt(v.time,true)}</option>{/each}</select>
  {:else}<small>仅关联当前文件</small>{/if}
- <button onclick={()=>inspect(a,null)}>当前文件</button></div>{/if}
+ {#if missingOriginal(a)}<small class="warn">找不到原件</small><button onclick={()=>relocate(null,a)}>重新定位</button>{:else}<button onclick={()=>inspect(a,null)}>当前文件</button>{/if}</div>{/if}
  {/each}
  {#if e.items.some(i=>!i.ver&&!evs.some(v=>snapshots.get(v.id).has(i.id)))}<p class="warn">要保留当前内容，请在修改原件前保存快照。</p>{/if}
  <div class="row wrap">{#each evs as v}<button class="quiet accent" onclick={()=>go(pid,4,v.id)}><Icon name="Boxes"/>{v.title} · {v.retro?'事后补录 · 当前副本':'留存'}　{fmt(v.time,true)}</button>{/each}</div>
@@ -891,8 +984,10 @@
  {#if v.retro}<p class="warn">事后补录 · 当前副本　事件日期 {v.occurred||'待确认'}</p>{/if}
  
  {@render pager(v.items.length,versionPage,n=>pages={...pages,[v.id]:n})}
- {#each v.items.slice(versionPage*batchSize,(versionPage+1)*batchSize) as a}<div class="line" oncontextmenu={ev=>otherFileMenu(ev,file(a.id),'version',v.id)}><FileIcon name={a.name}/><div class="grow ellipsis" title={a.origin}><div>{a.name}</div><small>{sourcePath(a.origin,a.rel)}</small></div><small>{a.role}　{a.locator}</small><div class="grow"></div><small>{size(a.size)}</small>
- <button onclick={()=>inspect({...file(a.id),name:a.name,size:a.size},v.id)}>查看副本</button><button onclick={()=>inspect(file(a.id),null)}>当前文件</button></div>{/each}
+ {#each v.items.slice(versionPage*batchSize,(versionPage+1)*batchSize) as a}
+ {@const original=catalog.byProject.get(pid)?.get(a.id)||catalog.byId.get(a.id)}
+ <div class="line" oncontextmenu={ev=>otherFileMenu(ev,original,'version',v.id)}><FileIcon name={a.name}/><div class="grow ellipsis" title={a.origin}><div>{a.name}</div><small>{sourcePath(a.origin,a.rel)}</small></div><small>{a.role}　{a.locator}</small><div class="grow"></div><small>{size(a.size)}</small>
+ <button onclick={()=>inspect({...original,name:a.name,size:a.size},v.id)}>查看副本</button>{#if missingOriginal(original)}<button onclick={()=>relocate(null,original)}>重新定位原件</button>{:else}<button onclick={()=>inspect(original,null)}>当前文件</button>{/if}</div>{/each}
  </div>{:else}<div class="empty"><Icon name="Boxes" size={32}/>保存快照后，可在此比较版本和生成交付包。</div>{/each}
  <div class="section-title">交付记录</div>
  {#each data.exports.filter(x=>x.pid===pid) as r}
@@ -927,7 +1022,12 @@
  <div class="dialog" class:looks={modal==='外观'} class:spot={modal==='搜索'} class:wide={['移动原件','设置','搜索','记录事件','查看资料','保存快照','生成交付包','重新定位','比较版本'].includes(modal)}>
  <div class="row dialogHead"><h2>{['确认','填写','任务详情'].includes(modal)?title:modal}</h2><div class="grow"></div><button class="quiet" title="关闭" onclick={close}><Icon name="X"/></button></div>
  <div class="body stack" inert={!!busy}>
- {#if ['新建项目','编辑项目'].includes(modal)}
+ {#if modal==='永久删除项目'}
+ <p>永久删除「{draft.name}」？删除后无法在 FolioTrace 中恢复。</p>
+ <div class="panel pad">将删除项目资料关联、{draft.boards} 张画布、{draft.events} 条历程、{draft.versions} 条快照记录及交付记录。</div>
+ <p>仅删除 FolioTrace 中的项目及关联记录。磁盘上的文件、文件夹、快照副本和已导出的交付包都会保留。</p>
+ <footer><button onclick={close}>取消</button><button class="primary purgeConfirm" disabled={!!busy} onclick={purgeProject}>永久删除</button></footer>
+ {:else if ['新建项目','编辑项目'].includes(modal)}
  <label>项目名称<input bind:this={searchBox} placeholder="输入项目名称" bind:value={draft.name}/></label>
  {#if modal==='新建项目'}
  <div class="row">{#each types as t,i}<button class="grow" class:active={draft.type===i} onclick={()=>template(i)}>{t}</button>{/each}</div>
@@ -980,9 +1080,10 @@
  <div class="row"><FileIcon name={item?.name||draft.name}/><b>{item?.name||draft.name}</b><div class="grow"></div><small>{ver?'留存于 '+fmt(versions.find(v=>v.id===ver)?.time,true):'当前文件'}</small></div>
  <Preview file={draft} {ver}/>
  <div class="path">{item?.rel||draft.p}</div>{#if item}<small class="path">SHA-256　{item.hash}</small>{/if}
- <footer>{#if ver}<button onclick={()=>{ver=null;draft={...file(draft.id,draft.pid)}}}>切换当前文件</button>{:else}<button onclick={()=>openFile(draft,'show',null)}>定位</button>{/if}
- <button onclick={()=>go(draft.pid,1,draft.id)}>查看关联</button>
- {#if /\.(pdf|txt|png|jpe?g|webp|docx?|pptx?|xlsx?|csv|dwg|dxf|step|stp|sldprt|sldasm|slx|ame|mat)$/i.test(item?.name||draft.name)}<button class="primary" onclick={()=>openFile(draft,'',ver)}>{ver?'打开临时副本':'打开当前文件'}</button>{/if}</footer>
+ <footer>{#if missingOriginal(draft)}<button class="primary" onclick={()=>relocate(null,draft)}>重新定位原件</button>
+ {:else}{#if ver}<button onclick={()=>{ver=null;draft={...file(draft.id,draft.pid)}}}>切换当前文件</button>{:else}<button onclick={()=>openFile(draft,'show',null)}>定位</button>{/if}
+ <button onclick={()=>go(draft.pid,1,draft.id)}>查看关联</button>{/if}
+ {#if (ver||!missingOriginal(draft))&&/\.(pdf|txt|png|jpe?g|webp|docx?|pptx?|xlsx?|csv|dwg|dxf|step|stp|sldprt|sldasm|slx|ame|mat)$/i.test(item?.name||draft.name)}<button class="primary" onclick={()=>openFile(draft,'',ver)}>{ver?'打开临时副本':'打开当前文件'}</button>{/if}</footer>
  {:else if modal==='搜索'}
  <div class="row"><Icon name="Search"/><input class="grow" bind:this={searchBox} bind:value={query} oninput={()=>navIndex=0} placeholder="搜索项目、事件、文件或备注" onkeydown={e=>{if(e.key==='Enter'&&!e.isComposing&&results.length){let r=results[navIndex]||results[0];go(r.a.id,r.view,r.id)}}}/>
  <select bind:value={scope}><option value="">全部项目</option>{#each projects.filter(a=>!a.removed) as a}<option value={a.id}>{a.name}</option>{/each}</select></div>
@@ -1011,12 +1112,12 @@
  {@render pager(eventItems.length,batchPage,n=>batchPage=n)}
  {#each eventItems.slice(batchPage*batchSize,(batchPage+1)*batchSize) as it (it.id)}
  {@const a=file(it.id)}
- <div class="row"><FileIcon name={a?.name}/><span class="grow ellipsis" title={a?.p}>{a?.alias||a?.name}{it.ver?' · 历史版本':''}</span>
+ <div class="row"><FileIcon name={a?.name}/><span class="grow ellipsis" title={a?.p}>{a?.alias||a?.name}{it.ver?' · 历史版本':''}</span>{#if !available(a,it.ver)}<small class="warn">找不到原件</small>{/if}
  <select bind:value={it.role}>{#each roles as r}<option>{r}</option>{/each}</select><input style="width:150px" placeholder="定位备注，如第 12 页" bind:value={it.locator}/>
  <button class="quiet" onclick={()=>{eventItems=eventItems.filter(x=>x.id!==it.id);batchPage=Math.min(batchPage,Math.max(0,Math.ceil(eventItems.length/batchSize)-1))}}><Icon name="X"/></button></div>
  {/each}
  <small>{eventMode?'保存事件会关联文件。要保留文件内容，可在历程中保存快照。':'预计 '+size(eventItems.reduce((n,i)=>n+(file(i.id)?.size||0),0))+'　·　磁盘可用 '+size(free)}</small>
- <footer><button onclick={close}>取消</button><button class="primary" disabled={!form.title.trim()||!eventMode&&!eventItems.length||busy} onclick={eventMode?commitEvent:commitSnap}>{eventMode?'保存事件':'保存并校验'}</button></footer>
+ <footer><button onclick={close}>取消</button><button class="primary" disabled={!form.title.trim()||!eventMode&&(!eventItems.length||eventItems.some(it=>!available(file(it.id),it.ver)))||busy} onclick={eventMode?commitEvent:commitSnap}>{eventMode?'保存事件':'保存并校验'}</button></footer>
  {:else if ['关联资料','选择快照资料','引用已有资料','建立关系'].includes(modal)}
  <input bind:this={searchBox} bind:value={query} placeholder="按文件名、项目、标签筛选"/>
  {#if modal==='建立关系'}<div class="row"><span class="ellipsis">{file(draft.exclude)?.name}</span><select bind:value={draft.type}>{#each relations as t}<option>{t}</option>{/each}</select><input placeholder="定位备注" bind:value={draft.locator}/></div>{/if}
@@ -1024,14 +1125,14 @@
  {@const key=modal==='引用已有资料'?a.pid+':'+a.id:a.id}
  <div class="line"><input type="checkbox" value={key} checked={picked.has(key)} onchange={()=>togglePick(key)}/><FileIcon name={a.name}/><button class="quiet grow ellipsis" title={a.p} onclick={()=>togglePick(key)}>{a.alias||a.name}</button>
  <small class="ellipsis">{project(a.pid)?.name} / {a.rel}</small>
- {#if modal==='引用已有资料'}<select value={draft[key]||''} onchange={e=>setDraft(key,e.target.value)}><option value="">当前文件</option>{#each versions.filter(v=>v.pid===a.pid&&v.items.some(i=>i.id===a.id)) as v}<option value={v.id}>{project(v.pid)?.name} / {v.title} · {fmt(v.time,true)}</option>{/each}</select>{/if}</div>
+ {#if modal==='引用已有资料'&&missingOriginal(a)}<small>历史副本</small>{:else if modal==='引用已有资料'}<select value={draft[key]||''} onchange={e=>setDraft(key,e.target.value)}><option value="">当前文件</option>{#each versions.filter(v=>v.pid===a.pid&&v.items.some(i=>i.id===a.id)) as v}<option value={v.id}>{project(v.pid)?.name} / {v.title} · {fmt(v.time,true)}</option>{/each}</select>{/if}</div>
  {:else}<p>没有符合条件的资料。</p>{/each}
  {#if limit<pool.length}<button onclick={()=>limit+=100}>加载更多</button>{/if}</div>
  <footer><button onclick={()=>modal=modal==='关联资料'?'记录事件':modal==='选择快照资料'?'保存快照':''}>返回</button><button class="primary" disabled={!picks.length&&['引用已有资料','建立关系'].includes(modal)} onclick={chosen}>确定 · {picks.length}</button></footer>
  {:else if modal==='生成交付包'}
  <small>来源目录仅供核对。仅导出手动确认的副本和对外清单。请人工复核 Office 内部属性、批注和路径名称。</small>
  {@render pager(draft.items.length,batchPage,n=>batchPage=n)}
- {#each draft.items.slice(batchPage*batchSize,(batchPage+1)*batchSize) as a}<label class="line check"><input type="checkbox" checked={picked.has(a.id)} onchange={()=>togglePick(a.id)}/><span class="ellipsis" title={a.origin}>{sourcePath(a.origin,a.rel)}</span><small>{a.role} · {project(a.source||pid)?.name}</small><div class="grow"></div>{size(a.size)}</label>{/each}
+ {#each draft.items.slice(batchPage*batchSize,(batchPage+1)*batchSize) as a}<label class="line check"><input type="checkbox" checked={picked.has(a.id)} onchange={()=>togglePick(a.id)}/><span class="ellipsis" title={a.origin}>{sourcePath(a.origin,a.rel)}</span><small>{a.role} · {a.formerSource?'留存副本':project(a.source||pid)?.name}</small><div class="grow"></div>{size(a.size)}</label>{/each}
  <footer><small>共 {picks.length} 份　{size(draft.items.filter(x=>picked.has(x.id)).reduce((n,x)=>n+x.size,0))}</small><button class="primary" disabled={!picks.length||busy} onclick={async()=>{let out=await task('导出交付包','deliver',draft.id,picks);if(out){await reload(false);modal='';notify('已生成交付包 '+out)}}}>确认范围并选择位置</button></footer>
  {:else if modal==='确认交付'}
  <input type="date" bind:value={draft.date}/><input bind:value={draft.recipient} placeholder="交付对象"/>
@@ -1060,7 +1161,7 @@
  <footer><button onclick={close}>取消</button><button class="primary" disabled={dirMap.overflow||!draft.name.trim()} onclick={buildMap}>生成并查看</button></footer>
  {:else if modal==='选择复制位置'}
  <p>将 {draft.entries.length} 项复制到哪个项目文件夹？外部原件会保留。</p>
- {#each p.roots.filter(r=>r.folder) as r}
+ {#each visibleRoots.filter(r=>r.folder) as r}
  <button class="row" onclick={()=>{modal='';importExternal(r.id,'',draft.entries)}}><Icon name="FolderOpen" color="var(--accent)"/><span class="path">{r.p}</span></button>
  {/each}
  <small>要放进子目录，可直接将资料拖到左侧目录树的子文件夹上。</small>
@@ -1074,7 +1175,7 @@
  <small>复制后自动加入项目，外部原件保留。同名文件不会覆盖，子目录按扫描规则忽略链接和排除项。</small>
  <footer><button onclick={close}>取消</button><button class="primary" disabled={(!draft.count&&!draft.create)||busy} onclick={commitImport}>确认复制</button></footer>
  {:else if modal==='移动原件'}
- <MoveFiles {p} {pf} {directories} {draft} {close} {notify} move={performMove} {refreshFolders}/>
+ <MoveFiles {p} roots={visibleRoots} {pf} {directories} {draft} {close} {notify} move={performMove} {refreshFolders}/>
  {:else if modal==='加入画布'}
  <label>目标画布<select aria-label="目标画布" bind:value={draft.boardId} onchange={()=>draft.parent=''}>
  {#each p.boards as b}<option value={b.id}>{b.name}</option>{/each}<option value="">＋ 新建专题图</option></select></label>
@@ -1093,7 +1194,7 @@
  <Appearance bind:draft/>
  <label>扫描忽略规则，逗号分隔，支持 *<input bind:value={draft.ignore}/></label>
  <div class="row"><button onclick={()=>home('已移除')}>已移除的项目</button><div class="grow"></div><button class="primary" onclick={()=>{data.settings=draft;save();close()}}>保存设置</button></div>
- <hr/><b>本地资料库</b><div class="path">{dir}</div><div class="row"><button onclick={()=>call('folder')}>打开位置</button><button onclick={()=>confirmBox('清理临时副本','清理图片缓存和用系统程序打开历史快照时生成的临时文件。如曾在临时副本上编辑，请先另存。',async()=>notify('已清理 '+await call('cleanCache')+' 份临时文件'))}>清理临时副本</button></div>
+ <hr/><b>本地资料库</b><div class="path">{dir}</div><div class="row"><button onclick={chooseLocation}>更改位置…</button><button onclick={()=>call('folder')}>打开位置</button><button onclick={()=>confirmBox('清理临时副本','清理图片缓存和用系统程序打开历史快照时生成的临时文件。如曾在临时副本上编辑，请先另存。',async()=>notify('已清理 '+await call('cleanCache')+' 份临时文件'))}>清理临时副本</button></div>
  {#each libraries.filter(d=>d!==dir) as lib}<div class="row"><small class="path grow">{lib}</small><button onclick={()=>confirmBox('切换资料库','重启并打开 '+lib+'？当前库会保留。',()=>call('switch',lib))}>{lib===storage?'切回初始库':'打开恢复库'}</button></div>{/each}
  <small>建议备份到另一块磁盘。快照和备份未加密，只恢复自己信任的备份。恢复会先校验新目录，保留当前库。</small>
  <label class="check"><input type="checkbox" bind:checked={include}/>备份时附带已关联的工作原件</label>
@@ -1105,12 +1206,12 @@
  {:else if modal==='任务详情'}{#each jobErrors as s}<div class="path">{s}</div>{/each}
  {:else}
  {#if msg}<p>{msg}</p>{/if}
- {#if modal==='填写'}<input bind:this={searchBox} bind:value={answer} onkeydown={e=>{if(!e.isComposing&&e.key==='Enter'&&answer.trim())accept()}}/>{/if}
- <footer><button onclick={close}>取消</button><button class="primary" disabled={modal==='填写'&&!answer?.trim()} onclick={accept}>确定</button></footer>
+ {#if modal==='填写'}<input bind:this={searchBox} bind:value={answer} onkeydown={e=>{if(!e.isComposing&&e.key==='Enter'&&(allowBlank||answer.trim()))accept()}}/>{/if}
+ <footer><button onclick={close}>取消</button><button class="primary" disabled={modal==='填写'&&!allowBlank&&!answer?.trim()} onclick={accept}>确定</button></footer>
  {/if}
  </div></div></div>
 {/if}
-{#if busy}<div class="busy"><Icon name="RefreshCw"/>{busy} · 已处理 {count} 项<button onclick={()=>call('cancel')}>{busy==='移动原件'?'停止后续移动':busy==='复制外部资料'?'停止后续复制':'取消'}</button></div>{/if}
+{#if busy&&busy!=='正在永久删除项目'}<div class="busy"><Icon name="RefreshCw"/>{busy} · 已处理 {count} 项<button onclick={()=>call('cancel')}>{busy==='移动原件'?'停止后续移动':busy==='复制外部资料'?'停止后续复制':'取消'}</button></div>{/if}
 {#if enabled&&agentPanel&&!modal}
  <div class="agentPanel panel pad" data-agent-lock>
  <div class="row"><Icon name="Bot"/><b class="grow">Agent 操作记录</b><button onclick={()=>toggle(false)}>断开控制</button><button title="收起记录" class="quiet" onclick={()=>agentPanel=false}><Icon name="X"/></button></div>

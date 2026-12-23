@@ -28,12 +28,26 @@ op('reference','将另一个项目中的资料引用到本项目。',{project_id
 op('relation','建立、更新或移除资料之间的引用关系。',{project_id,action:choice('set','remove'),from:id,to:id,type:choice('引用','生成自','取代','反馈于','用于'),note:str},false,true)
 op('disk','真实磁盘操作。根目录下使用相对路径。mkdir 和 import 使用 root_id 及 folder 作为目标，import 复制 paths。move、rename、trash 使用 file_id 或 root_id 加 relative 指定来源。move 的目标为 destination_root 和 folder。trash 进入回收站。',{project_id,action:choice('mkdir','import','rename','move','trash'),file_id:opt,root_id:opt,destination_root:opt,relative:str,folder:str,name:name.optional(),paths:z.array(name).min(1).max(100).optional()},false,true)
 op('event','记录或修改事件、移除或恢复。file_ids 用于关联资料。',{project_id,event_id:opt,title:name.optional(),date:z.union([z.literal(''),z.iso.date()]).optional(),type:choice('汇报','来件','会议','修改','反馈','发布','交付','里程碑','记录').optional(),note:str,tags:str,file_ids:ids.optional(),removed:flag},false,true)
-op('board','读取画布节点坐标、关联文件和事件或连线。',{project_id,board_id,section:choice('nodes','flows').optional(),...pager},true)
+op('board','读取画布。guide 提取主阶段、颜色、间距和弧高；nodes 返回位置、尺寸和引用；branches、flows、relations 返回分支、流程和资料连线及弯曲。',{project_id,board_id,section:choice('nodes','flows','branches','guide','relations').optional(),...pager},true)
 op('canvas','新建、改名、自动排版、移除或恢复专题画布。',{project_id,action:choice('create','rename','layout','remove','restore'),board_id:opt,name:name.optional()},false,true)
-op('node','添加或编辑节点，指定父节点、坐标、形状、文件或事件引用、锁定或折叠。remove 仅移除节点并将子节点上移一级。',{project_id,board_id,node_id:opt,parent_id:opt,label:name.optional(),kind:choice('topic','step','decision','start','end').optional(),x:coord.optional(),y:coord.optional(),file_id:opt,event_id:opt,detach:flag,locked:flag,folded:flag,remove:flag},false,true)
-op('flow','创建或修改连线、重接两端、改标签、删除。bend 为相对中点的偏移量，null 恢复自动走线。',{project_id,board_id,flow_id:opt,from:opt,to:opt,label:str,bend:z.object({x:coord,y:coord}).nullable().optional(),remove:flag},false,true)
+const tint=z.string().regex(/^(#[a-f0-9]{6})?$/i).optional(),pattern=choice('','solid','dash','dot','dashdot').optional()
+op('node','添加或编辑节点。root_id 和 relative 关联真实文件夹，留空 relative 表示根目录。parent_id 新增一个来源并可设置该分支样式，空字符串清空来源。parent_ids 一次替换全部来源。width、height 为画布像素，null 恢复自动大小。remove 仅从画布移除节点。',{project_id,board_id,node_id:opt,parent_id:z.string().max(128).optional(),parent_ids:ids.optional(),width:z.number().int().min(64).max(1600).nullable().optional(),height:z.number().int().min(32).max(1000).nullable().optional(),shape:choice('','rect','round','pill','diamond','oval').optional(),color:tint,branch_color:tint,branch_pattern:pattern,root_id:opt,relative:str,label:name.optional(),kind:choice('topic','step','decision','start','end').optional(),x:coord.optional(),y:coord.optional(),file_id:opt,event_id:opt,detach:flag,locked:flag,folded:flag,remove:flag},false,true)
+op('flow','创建或修改连线、重接两端、改标签、删除。bend 为相对中点的偏移量，null 恢复自动走线。',{project_id,board_id,flow_id:opt,from:opt,to:opt,color:tint,pattern,label:str,bend:z.object({x:coord,y:coord}).nullable().optional(),remove:flag},false,true)
 op('snapshot','保存带文件的版本快照，或校验已保存版本。',{project_id,action:choice('create','verify'),title:name.optional(),file_ids:ids.optional(),event_id:opt,version_id:opt})
 op('delivery','导出已留存版本的交付包到指定本地文件夹。',{project_id,version_id:id,file_ids:ids.min(1),directory:name})
 op('backup','将当前资料库备份到指定本地文件夹，可选附带原始文件。',{directory:name,originals:flag})
 op('activity','列出当前会话中最近执行的操作及结果。',{},true)
+const bend=z.object({x:coord,y:coord}).nullable().optional()
+op('branch','用来源和目标节点 ID 添加、调整或移除一条分支，不影响其他来源。bend 为中点偏移，null 重置。relation_type 指定已有资料关系时仅编辑其画布样式。',{project_id,board_id,from:id,to:id,color:tint,pattern,bend,remove:flag,relation_type:opt},false,true)
+op('board_screenshot','截取当前画布并返回 PNG 图片与坐标，默认 viewport 当前视野，full 全部展开内容，region 指定画布坐标左上角及宽高。可直接调用，指定项目和画布时先打开。每次编辑后重新截图检查。',{project_id:opt,board_id:opt,mode:choice('viewport','full','region').optional(),region:z.strictObject({x:coord,y:coord,width:z.number().min(1).max(100000),height:z.number().min(1).max(100000)}).optional(),max_size:z.number().int().min(400).max(2560).optional()})
+op('board_action','操作当前项目画布。select 指定 node_ids，copy/cut/duplicate/delete 可指定节点或使用选区，paste 可指定中心 x、y。zoom 为绝对倍率。',{project_id,board_id,action:choice('select','select_all','copy','cut','paste','duplicate','delete','undo','redo','fit','zoom'),node_ids:ids.optional(),x:coord.optional(),y:coord.optional(),zoom:z.number().min(.06).max(2.3).optional()},false,true)
+op('library','查看当前资料库路径、恢复库和存储位置。',{},true)
+op('move_library','将全部库复制到 directory 下新建的 FolioTrace 文件夹，原库保留，校验后自动重启。重连后用 library 核对。',{directory:name},false,true)
+op('purge_project','永久删除已移除项目的软件记录，保留磁盘原件。',{project_id},false,true)
+op('research_map','直接创建研究过程专题画布。按顺序传入 stages，items 用唯一 key 和 parents 连接阶段或其他条目，可用 file_id、event_id 或 root_id+relative。links 用 key 连接计算、输出、参数等证据。reference 仅借用指定画布风格。',{
+ project_id,name,reference:z.strictObject({project_id,board_id}).optional(),
+ stages:z.array(z.strictObject({key:id,label:name})).min(2).max(12),
+ items:z.array(z.strictObject({key:id,parents:ids.min(1),label:name.optional(),file_id:opt,event_id:opt,root_id:opt,relative:str})).max(150),
+ links:z.array(z.strictObject({from:id,to:id,label:z.string().max(240),pattern,color:tint,bend})).max(200).optional()
+})
 module.exports=operations

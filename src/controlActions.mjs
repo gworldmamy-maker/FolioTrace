@@ -1,5 +1,8 @@
+import {guide,researchMap} from './researchMap.mjs'
+import {directoryIndex} from './directoryIndex.mjs'
 import {board,create,appendRoots,uid,call,today,base} from './lib'
 import {layoutFlow,removeNodes} from './boardFlow.mjs'
+import {incoming,setIncoming,wouldCycle} from './boardBranches.mjs'
 const required=(x,what='对象')=>{if(!x)throw Error('未找到或未指定'+what);return x}
 const by=(list,id)=>required(list.find(x=>x.id===id))
 const assign=(to,values)=>{for(const [key,value] of Object.entries(values))if(value!==undefined)to[key]=value}
@@ -20,9 +23,36 @@ export async function operate(key,q,ctx){
  const getBoard=()=>by(p.boards,q.board_id)
  const open=(tab,id='',map)=>show(p.id,tab,id,map)
  const save=async(tab=0,id='',map)=>{await commit();await open(tab,id,map)}
- const read=['list_projects','project','files','folders','read_sources','board']
+ let index
+ const bind=q=>{
+  if([q.file_id,q.event_id,q.root_id].filter(Boolean).length>1||q.relative&&!q.root_id)throw Error('每个节点只能绑定一个来源，文件夹需要 root_id')
+  let props={}
+  if(q.file_id){
+   const f=file(q.file_id)
+   props={file:f.id,label:f.alias||f.name}
+  }else if(q.event_id){
+   const e=by(p.events,q.event_id)
+   props={event:e.id,label:e.title}
+  }else if(q.root_id){
+   index??=directoryIndex(p.roots,pf.filter(f=>!f.hidden),directories)
+   const path=rel(q.relative?.replace(/[\\/]+$/,''))
+   const prefix=path?path+'\\':''
+   const folder=required(index.folders.get(q.root_id+':'+prefix),'项目目录')
+   props={dir:q.root_id,prefix,label:folder.name}
+  }
+  return {...props,follow:!q.label,label:required(q.label||props.label,'节点名称或关联资料')}
+ }
+ const relations=b=>{
+  const list=[]
+  for(const e of data.edges.filter(e=>e.pid===p.id))for(const a of b.nodes.filter(n=>n.file===e.a))for(const z of b.nodes.filter(n=>n.file===e.b)){
+   const key=['relation',a.id,z.id,e.type].join(':')
+   list.push({key,from:a.id,to:z.id,relation_type:e.type,...b.lineStyles?.[key],bend:b.bends?.[key]})
+  }
+  return list
+ }
+ const read=['library','list_projects','project','files','folders','read_sources','board']
  if(!read.includes(key)&&modal)throw Error('当前打开了'+modal+'，请先使用 ui 和 interact 处理窗口')
- if(p?.removed&&!['update_project','project'].includes(key))throw Error('请先恢复已移除的项目')
+ if(p?.removed&&!['purge_project','update_project','project'].includes(key))throw Error('请先恢复已移除的项目')
  switch(key){
  case 'list_projects':
   return {...slice(data.projects.filter(a=>!!a.removed===!!q.removed&&matches(a.name,q)).map(a=>({id:a.id,name:a.name,stage:a.stage,category_id:a.cat,archived:!!a.archived})),q),categories:data.cats}
@@ -36,7 +66,52 @@ export async function operate(key,q,ctx){
  case 'read_sources':return call('agentRead',p.id,q.file_ids,q.offset,q.max_chars)
  case 'board':{
   const b=getBoard()
-  return {...slice(q.section==='flows'?b.flows||[]:b.nodes,q),board_id:b.id,name:b.name}
+  if(q.section==='guide')return guide(b)
+  const list=q.section==='branches'?b.nodes.flatMap(n=>incoming(n).map(e=>({from:e.from,to:n.id,...e.branch,bend:b.bends?.[e.key]}))):q.section==='relations'?relations(b):q.section==='flows'?b.flows||[]:b.nodes
+  return {...slice(list,q),board_id:b.id,name:b.name}
+ }
+ case 'library':return call('libraryInfo')
+ case 'move_library':return ctx.task('正在迁移资料库','agentMoveLibrary',token,q.directory)
+ case 'purge_project':{
+  await call('purgeProject',p.id);await refresh();await show('',0,'');return {removed:p.id}
+ }
+ case 'board_action':return ctx.boardAction(p.id,getBoard().id,q)
+ case 'research_map':{
+  if(p.boards.some(b=>b.name===q.name))throw Error('画布重名')
+  const ref=q.reference&&by(by(data.projects,q.reference.project_id).boards,q.reference.board_id)
+  const b=board(q.name,p.name)
+  const ids=researchMap(b,q,ref,bind,uid)
+  p.boards.push(b);await save(2,'',b.id)
+  return {board_id:b.id,root_id:b.nodes[0].id,ids,flows:b.flows.length}
+ }
+ case 'branch':{
+  const b=getBoard(),n=by(b.nodes,q.to)
+  by(b.nodes,q.from)
+  let key
+  if(q.relation_type){
+   if(q.remove)throw Error('请用 relation 移除资料关系')
+   key=required(relations(b).find(e=>e.from===q.from&&e.to===q.to&&e.relation_type===q.relation_type),'资料关系').key
+   b.lineStyles??={}
+   assign(b.lineStyles[key]??={},{color:q.color,pattern:q.pattern})
+  }else{
+   const edges=incoming(n),e=edges.find(e=>e.from===q.from)
+   if(q.remove){
+    required(e,'分支');setIncoming(b,n,edges.filter(x=>x!==e))
+   }else{
+    if(n===b.nodes[0]||wouldCycle(new Map(b.nodes.map(a=>[a.id,a])),q.from,n.id))throw Error('不能连接根节点或创建循环分支')
+    const edge=e||{from:q.from}
+    assign(edge.branch??={},{color:q.color,pattern:q.pattern})
+    if(!e)edges.push(edge)
+    setIncoming(b,n,edges)
+    key=incoming(n).find(x=>x.from===q.from).key
+   }
+  }
+  if(key&&q.bend!==undefined){
+   b.bends??={}
+   if(q.bend)b.bends[key]=q.bend
+   else delete b.bends[key]
+  }
+  await save(2,'',b.id);return {from:q.from,to:q.to,removed:!!q.remove}
  }
  case 'category':{
   let c=q.action==='create'?{id:uid(),name:required(q.name,'分类名')}:cat(q.category_id)
@@ -198,18 +273,34 @@ export async function operate(key,q,ctx){
    removeNodes(b,[n.id])
   }else{
    if(q.file_id&&q.event_id)throw Error('每个节点只能绑定一个来源')
-   if(q.parent_id){
-    if(n===root)throw Error('不能移动根节点到子节点')
-    let up=q.parent_id
-    while(up){if(up===n.id)throw Error('父节点循环');up=by(b.nodes,up).parent}
+   if(q.parent_ids!==undefined&&q.parent_id!==undefined)throw Error('请只指定 parent_id 或 parent_ids')
+   const current=q.node_id?incoming(n):[]
+   let parents=current.map(e=>e.from)
+   if(q.parent_ids!==undefined)parents=[...new Set(q.parent_ids)]
+   else if(q.parent_id!==undefined)parents=q.parent_id?[...new Set([...parents,q.parent_id])]:[]
+   else if(!q.node_id&&(!q.kind||q.kind==='topic'))parents=[root.id]
+   if(n===root&&parents.length)throw Error('不能移动根节点到子节点')
+   const byId=new Map(b.nodes.map(item=>[item.id,item]))
+   const edges=parents.map(from=>{
+    required(byId.get(from),'父节点')
+    if(wouldCycle(byId,from,n.id))throw Error('父节点循环')
+    return current.find(e=>e.from===from)||{from,branch:{}}
+   })
+   const target=edges.find(e=>e.from===q.parent_id)||edges[0]
+   if(target&&(q.branch_color!==undefined||q.branch_pattern!==undefined)){
+    target.branch={...target.branch}
+    assign(target.branch,{color:q.branch_color,pattern:q.branch_pattern})
    }
-   const f=q.file_id&&file(q.file_id),e=q.event_id&&by(p.events,q.event_id)
-   if(f||e||q.detach){delete n.file;delete n.dir;delete n.event;delete n.studyId;n.follow=false}
-   if(f||e){n.file=f?.id;n.event=e?.id;n.label=f?.alias||f?.name||e.title;n.follow=true}
+   const source=(q.file_id||q.event_id||q.root_id||q.relative)&&bind(q)
+   if(source||q.detach){delete n.file;delete n.dir;delete n.prefix;delete n.event;delete n.studyId;n.follow=false}
+   if(source)Object.assign(n,source)
    if(q.label)n.follow=false
-   assign(n,{label:q.label,x:q.x,y:q.y,kind:q.kind,parent:q.parent_id,lock:q.locked,fold:q.folded})
+   assign(n,{shape:q.shape,color:q.color,label:q.label,x:q.x,y:q.y,kind:q.kind,lock:q.locked,fold:q.folded})
    if(n.kind==='topic')delete n.kind
    required(n.label,'节点名称或关联资料')
+   if(q.width!==undefined)n.width=q.width||undefined
+   if(q.height!==undefined)n.height=q.height||undefined
+   setIncoming(b,n,edges)
    if(!q.node_id)b.nodes.push(n)
   }
   await save(2,q.remove?'':n.id,b.id)
@@ -217,14 +308,14 @@ export async function operate(key,q,ctx){
  }
  case 'flow':{
   const b=getBoard(),list=b.flows||[]
-  const f=q.flow_id?by(list,q.flow_id):{id:uid(),label:''}
+  const f=q.flow_id?by(list,q.flow_id):{id:uid(),label:'下一步'}
   if(q.remove){
    required(q.flow_id);b.flows=list.filter(x=>x.id!==f.id)
   }else{
    const from=q.from||f.from,to=q.to||f.to
    by(b.nodes,from);by(b.nodes,to)
    if(from===to||list.some(x=>x!==f&&x.from===from&&x.to===to))throw Error('不能连接自身或重复连接')
-   assign(f,{from,to,label:q.label,bend:q.bend})
+   assign(f,{from,to,label:q.label,bend:q.bend,color:q.color,pattern:q.pattern})
    if(!q.flow_id)b.flows=[...list,f]
   }
   await save(2,'',b.id);return f

@@ -2,7 +2,7 @@
 
 **把本地文件、项目历程和交付版本放在一起。** FolioTrace 是一款 Windows 桌面应用。关联已有文件夹，就能在原有目录上整理资料、画流程图、记录关键决策，回看某次汇报用过的文件。
 
-[下载 Windows x64 安装版](https://github.com/gworldmamy-maker/FolioTrace/releases/download/v1.6.1/FolioTrace-1.6.1-setup.exe) · [下载免安装版](https://github.com/gworldmamy-maker/FolioTrace/releases/download/v1.6.1/FolioTrace-1.6.1-windows-x64.zip) · [最新发布](https://github.com/gworldmamy-maker/FolioTrace/releases/latest) · [使用指南](docs/使用指南.md) · [接入 AI Agent](docs/Agent接入.md)
+[下载 Windows x64 安装版](https://github.com/gworldmamy-maker/FolioTrace/releases/download/v1.7.0/FolioTrace-1.7.0-setup.exe) · [下载免安装版](https://github.com/gworldmamy-maker/FolioTrace/releases/download/v1.7.0/FolioTrace-1.7.0-windows-x64.zip) · [最新发布](https://github.com/gworldmamy-maker/FolioTrace/releases/latest) · [使用指南](docs/使用指南.md) · [接入 AI Agent](docs/Agent接入.md)
 
 ![项目首页，可按分类展开项目，查看置顶项目、当前阶段与最近进展](docs/images/projects.png)
 
@@ -18,9 +18,15 @@
 
 ### 把文件连成一张图
 
-从目录树拖入文件夹、文件或事件，每次只添加所选节点。用连线标出数据、脚本与成果之间的关系，拖动线条调整弯曲或改接端点。左键框选，中键平移，双击文件节点预览。
+可以让 Agent 参考一张已有画布，按研究阶段串起数据、分析和交付成果。同一份文件可以连接多个来源。也可以从目录树拖入文件夹、文件或事件，每次只添加所选节点。用连线标出数据、脚本与成果之间的关系，拖动线条调整弯曲或改接端点。左键框选，中键平移，双击文件节点预览。
 
 ![项目画布将观测计划、原始数据、分析脚本和成果报告关联到具体文件](docs/images/canvas.png)
+
+### 让 Agent 看图调整
+
+在「设置 → AI 与 MCP」开启直接控制。支持图片的 Agent 可通过 `foliotrace_board_screenshot` 获取当前视野、全图或局部，检查箭头、节点间距和文字遮挡，再直接调整。下图是 MCP 从示例项目返回的实际截图。
+
+![水质监测示例的采样、分析与报告阶段，以及共享文件和输出关系](docs/images/research-map.png)
 
 ### 回看一次汇报
 
@@ -47,7 +53,7 @@
 - 安装向导支持自选目录。免安装版请完整解压，再打开 `FolioTrace.exe`。两种版本共用当前 Windows 用户的本地资料库，请避免同时运行。
 - 需要 Microsoft Edge WebView2 Runtime。基础功能可离线使用，Office 原版预览需要对应的本机预览插件。
 - 从 1.6.0 起，程序默认自动检查 GitHub Releases 并下载新版。打开「设置 → 软件更新」也能手动检查。保存工作后点击「重启并更新」，程序将在原目录完成升级。更早版本请先手动安装。
-- 更新时验证 Ed25519 清单签名和程序包 SHA-256。Windows 可执行文件未使用 Authenticode 签名。更新请求不上传项目资料。资料库保存在 `%LOCALAPPDATA%\Xuye`，重要原件请另行备份。
+- 更新时验证 Ed25519 清单签名和程序包 SHA-256。Windows 可执行文件未使用 Authenticode 签名。更新请求不上传项目资料。资料库可在「设置 → 常规 → 本地资料库 → 更改位置」迁移，默认位置为 `%LOCALAPPDATA%\FolioTrace`，重要原件请另行备份。
 
 ## 从源码构建
 

@@ -30,7 +30,7 @@ async function test(){
  const pf=[{id:'A',name:'A.md'},{id:'B',name:'B.md'}]
  const noop=()=>{}
  window.project=project;window.saves=0
- mount(Board,{target:document.body,props:{p:project,pf,data:{edges:[{pid:'p',a:'A',b:'B',type:'引用'}]},versions:[],save:()=>window.saves++,menuAt:(e,label,rows)=>{e.stopPropagation();e.preventDefault();window.menu=rows.filter(Boolean).map(a=>a[1])},notify:noop,promptBox:()=>window.prompted=true,confirmBox:noop,inspect:noop,go:noop,relate:noop,reference:noop,openFile:noop}})
+ mount(Board,{target:document.body,props:{p:project,pf,roots:project.roots,onlineFiles:pf,data:{edges:[{pid:'p',a:'A',b:'B',type:'引用'}]},versions:[],save:()=>window.saves++,menuAt:(e,label,rows)=>{e.stopPropagation();e.preventDefault();window.menu=rows.filter(Boolean).map(a=>a[1])},notify:noop,promptBox:()=>window.prompted=true,confirmBox:noop,inspect:noop,go:noop,relate:noop,reference:noop,openFile:noop}})
  `
  const {outputFiles}=await esbuild.build({stdin:{contents:source,resolveDir:process.cwd()},bundle:true,write:false,conditions:['browser'],plugins:[{name:'svelte',setup(build){
    build.onLoad({filter:/\.svelte$/},({path})=>({contents:compile(fs.readFileSync(path,'utf8'),{filename:path,css:'injected'}).js.code}))
@@ -41,11 +41,18 @@ async function test(){
  const errors=[]
  page.on('pageerror',e=>errors.push(e))
  page.setDefaultTimeout(3000)
- await page.setContent('<style>body{margin:0;display:flex;height:100vh;--accent:teal;--bg:white;--rule:#ddd;--panel:white}.row{display:flex}button{height:32px}</style>')
+ await page.route('https://canvas.test/',route=>route.fulfill({contentType:'text/html',body:'<!doctype html>'}))
+ await page.goto('https://canvas.test/')
+ await page.setContent('<style>*{box-sizing:border-box}body{margin:0;display:flex;height:100vh;--accent:teal;--bg:white;--rule:#ddd;--panel:white}.row{display:flex}button{height:32px}</style>')
  await page.addScriptTag({content:outputFiles[0].text})
  const loc=s=>page.locator(s).first(), m=page.mouse
  const snap=()=>page.evaluate(()=>window.project.boards[0])
- const mid=async sel=>{const box=await loc(sel).boundingBox();assert(box,sel);return [box.x+box.width/2,box.y+box.height/2]}
+ const mid=async sel=>{
+  if(sel.includes('branch-hit'))return loc(sel).evaluate(path=>{
+   const p=path.getPointAtLength(path.getTotalLength()/2).matrixTransform(path.getScreenCTM())
+   return [p.x,p.y]
+  })
+  const box=await loc(sel).boundingBox();assert(box,sel);return [box.x+box.width/2,box.y+box.height/2]}
  async function drag(sel,dx,dy,cancel=false){
   const [x,y]=await mid(sel)
   await m.move(x,y);await m.down();await m.move(x+dx,y+dy,{steps:9});await page.waitForTimeout(50)
@@ -81,6 +88,7 @@ async function test(){
  await page.keyboard.press('Control+z')
  await page.keyboard.press('Control+z')
  assert.deepEqual(await snap(),history)
+ assert.equal(await page.locator('.branch-hit').count(),3)
  await drag('.branch-hit',-12,68)
  assert.equal(Object.keys((await snap()).bends).length,1)
  await drag('.aux text',14,45)
@@ -110,6 +118,58 @@ async function test(){
  await m.click(left[0]-80,left[1]-65,{button:'right'})
  assert((await page.evaluate(()=>window.menu)).includes('适应窗口'))
  console.log('PASS reverse marquee, zoomed group drag & undo, middle pan on node, click to clear, blank context menu')
+ const pan=async sel=>{
+   const initial=await mid('[data-node="a"]'),[x,y]=await mid(sel), prior=await snap()
+   await xy(x,y,x-26,y+12,'middle')
+   const pos=await mid('[data-node="a"]')
+   assert(Math.abs(pos[0]-initial[0]+26)<1&&Math.abs(pos[1]-initial[1]-12)<1,sel)
+   assert.deepEqual(await snap(),prior)
+ }
+ await loc('.flow-label').click()
+ for(const sel of ['.flow-label','.endpoint-handle','.branch-hit'])await pan(sel)
+ assert.equal(await page.locator('.flow.active').count(),1)
+ await loc('[data-node="d"]').click()
+ await loc('[title="连接节点"]').click()
+ await pan('[data-node="z"]')
+ assert.equal(await page.locator('.stagebox.linking').count(),1)
+ await loc('[data-node="z"]').click()
+ if(errors.length)throw errors[0]
+ assert.equal((await snap()).flows[1].from,'d')
+ await page.keyboard.press('Control+z')
+ const attach=async()=>{
+  await loc('[data-node="z"]').click()
+  await loc('[title="连接已有子主题"]').click()
+  await pan('[data-node="a"]')
+  await loc('[data-node="c"]').click()
+ }
+ await attach();await attach()
+ assert.equal(await page.locator('[data-branch="c"]').count(),2)
+ await page.keyboard.press('Delete')
+ assert.equal(await page.locator('[data-branch="c"]').count(),1)
+ await page.keyboard.press('Control+z')
+ await loc('[data-node="z"] [title="折叠或展开"]').click()
+ assert.equal(await page.locator('[data-branch="c"]').count(),1)
+ assert.equal(await page.locator('[data-node="c"]').count(),1)
+ await page.keyboard.press('Control+z')
+ await page.keyboard.press('Control+z')
+ assert.deepEqual(await snap(),model)
+ console.log('PASS pan on line, endpoint, branch and in both connect modes, multiple parents, dedupe, fold and delete')
+ const zNode=loc('[data-node="z"]')
+ await zNode.click()
+ const font=()=>zNode.evaluate(n=>parseFloat(getComputedStyle(n.querySelector('.nodeTitle')).fontSize))
+ const initialFont=await font()
+ const original=await zNode.boundingBox()
+ await drag('[data-corner="se"]',80,47)
+ const enlarged=await zNode.boundingBox()
+ assert(await font()>initialFont,'resize should enlarge short text')
+ assert(Math.abs(enlarged.width-original.width-80)<2&&Math.abs(enlarged.height-original.height-47)<2)
+ assert(Math.abs(enlarged.x-original.x)<1&&Math.abs(enlarged.y-original.y)<1)
+ await drag('[data-corner="nw"]',24,18,true)
+ assert.deepEqual(await zNode.boundingBox(),enlarged)
+ await page.keyboard.press('Control+z')
+ assert.deepEqual(await snap(),model)
+ assert.equal(await font(),initialFont)
+ console.log('PASS zoomed node & font resize, fixed opposite corner, Escape cancel and undo')
  const savedBoard=await snap()
  const press=k=>page.keyboard.press(k)
  await press('Control+a')

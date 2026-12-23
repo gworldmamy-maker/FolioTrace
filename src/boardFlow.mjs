@@ -1,6 +1,8 @@
+import {incoming, setIncoming} from './boardBranches.mjs'
+
 // Work in unscaled canvas coordinates. Keep arrowheads clear of the node outline.
 function extent(n, sizes) {
- const {w,h}=sizes.get(n.id) || {w:154,h:46}
+ const {w,h}=sizes.get(n.id) || {w:n.width||154,h:n.height||46}
  return {x:w/2+7,y:h/2+7}
 }
 
@@ -32,13 +34,13 @@ export function route(a,z,sizes,reverse=false,bend=null) {
  const u=z.x-(horizontal?sign*B.x:0), v=z.y-(horizontal?0:sign*B.y)
  // Return links and long jumps run outside the row instead of tracing through nodes.
  if(horizontal && (reverse || Math.abs(dx)>420 && Math.abs(dy)<100)) {
-   const side=dx>0?-1:1, top=(side===-1?Math.min(a.y,z.y):Math.max(a.y,z.y))+side*92
+   const side=dx>0?-1:1, top=(side===-1?Math.min(a.y-A.y,z.y-B.y):Math.max(a.y+A.y,z.y+B.y))+side*58
    const start=a.y+side*A.y,end=z.y+side*B.y
    return {from:{x:a.x,y:start},to:{x:z.x,y:end},d:`M${a.x} ${start} Q${a.x} ${top} ${a.x+sign*40} ${top} H${z.x-sign*40} Q${z.x} ${top} ${z.x} ${end}`,x:(a.x+z.x)/2,y:top}
  }
  if(!horizontal && (reverse || Math.abs(dy)<A.y+B.y+12 || Math.abs(dy)>192 && Math.abs(dx)<100)) {
    if(Math.abs(dx)>110 && Math.abs(dy)<A.y+B.y+12) {
-     const side=dx>0?-1:1, top=(side===-1?Math.min(a.y,z.y):Math.max(a.y,z.y))+side*90
+     const side=dx>0?-1:1, top=(side===-1?Math.min(a.y-A.y,z.y-B.y):Math.max(a.y+A.y,z.y+B.y))+side*56
      return {from:{x:a.x,y:a.y+side*A.y},to:{x:z.x,y:z.y+side*B.y},d:`M${a.x} ${a.y+side*A.y} C${a.x} ${top} ${z.x} ${top} ${z.x} ${z.y+side*B.y}`,x:(a.x+z.x)/2,y:(a.y+z.y+side*(A.y+B.y)+6*top)/8}
    }
    const side=dy>=0?1:-1, outside=side===1?Math.max(a.x+A.x,z.x+B.x)+66:Math.min(a.x-A.x,z.x-B.x)-66
@@ -63,12 +65,15 @@ export function flowPaths(flows,visible,sizes,draft=null) {
 
 // Layer the directed graph. At a cycle, continue from its first remaining item.
 // Tree-only branches remain attached to their nearest material or topic.
-export function layoutFlow(nodes,flows) {
+export function layoutFlow(nodes,flows,sizes=new Map()) {
  const graph=new Map(nodes.map(n=>[n.id,{n,rank:0,incoming:0,out:[],done:false}]))
  function connect(a,z) { if(a&&z&&a!==z){a.out.push(z);z.incoming++} }
  for(const f of flows)connect(graph.get(f.from),graph.get(f.to))
  for(const item of graph.values()){
-   if(!item.incoming&&!item.n.kind&&!item.out.length)connect(graph.get(item.n.parent),item)
+   for(const {from} of incoming(item.n)){
+     const source=graph.get(from)
+     if(source&&!source.n.fold&&!item.out.includes(source)&&!source.out.includes(item))connect(source,item)
+   }
  }
  const all=[...graph.values()]
  const queue=all.filter(v=>!v.incoming)
@@ -87,17 +92,25 @@ export function layoutFlow(nodes,flows) {
      if(!--next.incoming)queue.push(next)
    }
  }
- const occupied=new Set()
- for(const n of nodes)if(n.lock){
-   for(let col=Math.ceil((n.x-245)/328);col<=Math.floor((n.x+245)/328);col++){
-     for(let row=Math.ceil((n.y-105)/62);row<=Math.floor((n.y+105)/62);row++)occupied.add(col+','+row)
-   }
- }
+ const width=n=>Math.max(226,sizes.get(n.id)?.w||n.width||0),height=n=>Math.max(94,sizes.get(n.id)?.h||n.height||0)
+ const locked=nodes.filter(n=>n.lock).sort((a,b)=>a.y-height(a)/2-(b.y-height(b)/2))
+ let x=0,previous=0
  columns.forEach((column,col)=>{
-   let row=1-column.length
-   for(const n of column)if(!n.lock) {
-     while(occupied.has(col+','+row))row++
-     n.x=col*328;n.y=row*62;row+=2
+   const w=Math.max(...column.map(width))
+   if(col)x+=(previous+w)/2+102
+   previous=w
+   let y=-(column.reduce((total,n)=>total+height(n)+30,0)-30)/2
+   for(const n of column){
+     const h=height(n)
+     if(!n.lock){
+       for(const fixed of locked){
+         if(Math.abs(x-fixed.x)>=(width(n)+width(fixed))/2+20)continue
+         if(y+h+12<=fixed.y-height(fixed)/2)break
+         y=Math.max(y,fixed.y+height(fixed)/2+12)
+       }
+       n.x=x;n.y=y+h/2
+     }
+     y+=h+30
    }
  })
 }
@@ -107,20 +120,30 @@ export function removeNodes(board, ids) {
  const root=board.nodes[0]
  const removed=new Set(ids)
  removed.delete(root.id)
- const parent=new Map(board.nodes.map(n=>[n.id,n.parent]))
- const reset=new Set(removed)
+ const byId=new Map(board.nodes.map(n=>[n.id,n]))
  const kept=board.nodes.filter(n=>!removed.has(n.id))
  for(const n of kept){
-  if(!removed.has(n.parent))continue
-  reset.add(n.id)
-  let ancestor=n.parent
-  while(removed.has(ancestor))ancestor=parent.get(ancestor)
-  n.parent=ancestor||root.id
+  const edges=incoming(n)
+  if(!edges.some(e=>removed.has(e.from)))continue
+  const survivors=edges.filter(e=>!removed.has(e.from))
+  // Retain direct links first. Only orphaned nodes need to move up a level.
+  if(!survivors.length){
+   const queue=edges.slice(),seen=new Set()
+   for(const edge of queue){
+    if(seen.has(edge.from))continue
+    seen.add(edge.from)
+    const source=byId.get(edge.from)
+    if(!source)continue
+    if(removed.has(edge.from))queue.push(...incoming(source))
+    else survivors.push({from:edge.from,branch:edges[0].branch})
+   }
+  }
+  setIncoming(board,n,survivors)
  }
  board.nodes=kept
  board.flows=(board.flows||[]).filter(f=>!removed.has(f.from)&&!removed.has(f.to))
- if(board.bends)for(const k of Object.keys(board.bends)){
+ for(const dict of [board.bends,board.lineStyles])if(dict)for(const k of Object.keys(dict)){
   const [kind,a,b]=k.split(':')
-  if(kind==='tree'&&reset.has(a)||kind==='relation'&&(removed.has(a)||removed.has(b)))delete board.bends[k]
+  if(kind==='tree'&&(removed.has(a)||removed.has(b))||kind==='relation'&&(removed.has(a)||removed.has(b)))delete dict[k]
  }
 }

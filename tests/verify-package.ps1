@@ -12,7 +12,7 @@ foreach($file in Get-ChildItem -LiteralPath $source -File -Recurse){
  if((Get-FileHash -LiteralPath $file.FullName).Hash -ne (Get-FileHash -LiteralPath $copy).Hash){throw "Mismatch $relative"}
  Write-Output "Verified $relative"
 }
-$env:XUYE_UI_EXE=Join-Path $dir 'FolioTrace.exe'
+$env:FOLIOTRACE_UI_EXE=Join-Path $dir 'FolioTrace.exe'
 node tests/ui.cjs native
 if($LASTEXITCODE){throw 'Packaged app test failed'}
 
