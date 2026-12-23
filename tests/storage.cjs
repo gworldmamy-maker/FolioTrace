@@ -1,7 +1,59 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict')
 const {Catalog,digest}=require('../desktop/catalog.cjs')
 const {initialize,migrate,locate}=require('../desktop/storage.cjs')
+async function installLocation(){
+ const tmp=fs.mkdtempSync(path.join(__dirname,'location-'))
+ const folder=(...names)=>{
+  const dir=path.join(tmp,...names)
+  fs.mkdirSync(dir,{recursive:true})
+  return dir
+ }
+ const app=folder('自选目录','FolioTrace'),runtime=folder('自选目录','FolioTrace','runtime')
+ fs.writeFileSync(path.join(app,'FolioTrace.exe'),'stub')
+ const home=folder('profile','FolioTrace'),target=path.join(app,'Library','FolioTrace')
+ assert.equal(await initialize(home,true,runtime),home)
+ assert.equal(await initialize(home,false),home)
+ assert(!fs.existsSync(target))
+ const oldHome=folder('old','FolioTrace')
+ new Catalog(oldHome).close()
+ assert.equal(await initialize(oldHome,false,runtime),oldHome)
+ const mkdir=fs.mkdirSync
+ try{
+  fs.mkdirSync=(p,...args)=>{
+   if(p===target)throw Object.assign(Error('Access denied'),{code:'EACCES'})
+   return mkdir(p,...args)
+  }
+  assert.equal(await initialize(home,false,runtime),home)
+  assert(!fs.existsSync(path.join(home,'location.json')))
+ }finally{fs.mkdirSync=mkdir}
+ assert.equal(await initialize(home,false,runtime),target)
+ assert.equal(locate(home),target)
+ assert(!fs.existsSync(path.join(home,'catalog.sqlite')))
+ const lib=new Catalog(target)
+ assert.equal(lib.vault,path.join(target,'vault'))
+ assert.equal(lib.temp,path.join(target,'cache'))
+ lib.save({...lib.data,projects:[{name:'检查重启',roots:[]}]})
+ lib.close()
+ const other=folder('other','FolioTrace')
+ assert.equal(await initialize(other,false,runtime),other)
+ const reopened=new Catalog(await initialize(home,false,folder('changed','runtime')))
+ assert.equal(reopened.data.projects[0].name,'检查重启')
+ reopened.close()
+ const parent=path.dirname(target)
+ fs.renameSync(parent,parent+'-old')
+ await assert.rejects(initialize(home,false,runtime),/找不到/)
+ assert(!fs.existsSync(parent))
+ fs.symlinkSync(parent+'-old',parent,'junction')
+ await assert.rejects(initialize(home,false,runtime),/找不到/)
+ fs.unlinkSync(parent)
+ fs.renameSync(parent+'-old',parent)
+ const moved=path.join(folder('新位置'),'FolioTrace')
+ await migrate(home,target,moved)
+ assert.equal(await initialize(home,false,runtime),moved)
+ console.log('PASS fresh install, permission fallback, occupied path, isolated/development, old profile, restart, detached drive, junction and migration')
+}
 async function run(){
+ await installLocation()
  const temp=fs.mkdtempSync(path.join(__dirname,'location-'))
  const home=path.join(temp,'FolioTrace'),prior=path.join(temp,require('../desktop/storage.cjs').legacyDirectory)
  fs.mkdirSync(home)

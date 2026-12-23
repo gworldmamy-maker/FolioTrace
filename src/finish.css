@@ -91,7 +91,7 @@ kbd{background:var(--glass);border-color:var(--line);border-radius:5px}
 .artwork .cover{transition:transform .58s var(--ease)}
 .project:hover .cover{transform:scale(1.045)}
 .dark .cover{filter:brightness(.79) saturate(.9)}
-.cardGlyph{position:absolute;top:14px;left:15px;display:grid;place-items:center;width:37px;height:37px;border-radius:12px;background:#ffffffaf;color:#304453;box-shadow:inset 0 1px 1px #ffffffd6,0 2px 6px #2135491a;border:1px solid #ffffff80}
+.cardGlyph{position:absolute;top:14px;left:15px;display:grid;place-items:center;width:37px;height:37px;border-radius:12px;background:color-mix(in srgb,var(--light) 12%,#fffffff2);color:var(--solid);box-shadow:inset 0 1px 1px #ffffffd6,0 2px 6px #2135491a;border:1px solid #ffffff80}
 .project:nth-child(-n+9) .cardGlyph{backdrop-filter:blur(10px) saturate(130%)}
 .summary{padding:12px 17px 16px}.summary h2{font-size:18px;line-height:28px}.summary .muted{margin:1px 0 13px;font-size:13px}.summary .quiet{height:28px}
 .stage{font-weight:500;border-radius:6px;padding:1px 8px}.summary .stage{background:var(--soft);color:var(--muted)}
@@ -200,3 +200,35 @@ kbd{background:var(--glass);border-color:var(--line);border-radius:5px}
 .settingsTabs button{flex:1;justify-content:center;gap:8px;padding:0 8px}
 
 .importSample{max-height:32vh;overflow:auto;padding:8px 12px;background:var(--soft);border-radius:12px}.importSample .row{min-height:31px}.importSample .row+.row{border-top:1px solid var(--line)}
+
+/* Keep navigation and actions stationary while the page changes. */
+.shell:has(>.overlay) .windowControls{z-index:19}
+.dialog.preferences{height:min(564px,90vh)}
+.dialog.spot{height:min(540px,76vh)}
+.spot>.body{flex:1;min-height:0;overflow:hidden;padding-bottom:16px}
+.spot>.body>:nth-child(3){flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
+.spot>.body:after{display:none}
+.spot>.body .empty{display:grid;align-content:center;height:100%;min-height:0;padding:12px}
+.dialog.projectForm{height:min(698px,90vh)}
+.projectForm>.body{flex:1;min-height:0}
+.projectForm>.body>footer{margin-top:auto}
+.projectForm>.body:after{display:none}
+.dialog.preferences>.body,.dialog.fileViewer>.body{flex:1;min-height:0;overflow:hidden}
+.preferences>.body:after,.fileViewer>.body:after{display:none}
+.preferences>.body{gap:0}
+.preferences .settingsPage{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;margin:0 -24px;padding:18px 24px 22px;gap:14px}
+.preferences .settingsPage:focus-visible{outline-offset:-3px}
+.preferences .libraryCard{padding:clamp(17px,2.8vh,24px) 20px;gap:17px;background:var(--soft);border:1px solid var(--line);border-radius:16px}
+.libraryCard .path{font-size:14px}
+.libraryCard small{line-height:1.8}
+.preferences .body footer,.fileViewer .body footer{position:static;background:transparent;padding:13px 0 16px}
+.dialog.wide.fileViewer{width:min(820px,92vw);height:min(760px,90vh)}
+.fileViewer .body{gap:12px}
+.fileViewer .body>.preview{flex:1;min-height:0;min-width:0;overflow:auto;overscroll-behavior:contain}
+.fileViewer .viewerSource{font-size:12px;color:var(--muted)}
+.fileViewer .viewerSource small{display:block}
+@media(max-height:650px){
+ .preferences .settingsPage{gap:10px;padding-block:12px}
+ .fileViewer .body{gap:8px}
+ .preferences .body footer,.fileViewer .body footer{padding:10px 0 12px}
+}

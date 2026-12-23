@@ -1019,7 +1019,7 @@
 {/if}
 {#if modal}
 <div class="overlay" onpointerdown={e=>{if(e.target===e.currentTarget&&!busy)close()}}>
- <div class="dialog" class:looks={modal==='外观'} class:spot={modal==='搜索'} class:wide={['移动原件','设置','搜索','记录事件','查看资料','保存快照','生成交付包','重新定位','比较版本'].includes(modal)}>
+ <div class="dialog" class:projectForm={['新建项目','编辑项目'].includes(modal)} class:preferences={modal==='设置'} class:fileViewer={modal==='查看资料'} class:looks={modal==='外观'} class:spot={modal==='搜索'} class:wide={['移动原件','设置','搜索','记录事件','查看资料','保存快照','生成交付包','重新定位','比较版本'].includes(modal)}>
  <div class="row dialogHead"><h2>{['确认','填写','任务详情'].includes(modal)?title:modal}</h2><div class="grow"></div><button class="quiet" title="关闭" onclick={close}><Icon name="X"/></button></div>
  <div class="body stack" inert={!!busy}>
  {#if modal==='永久删除项目'}
@@ -1077,9 +1077,9 @@
  {:else}所有项目都已引用此资料{/each}
  {:else if modal==='查看资料'}
  {@const item=versions.find(x=>x.id===ver)?.items.find(x=>x.id===draft.id)}
- <div class="row"><FileIcon name={item?.name||draft.name}/><b>{item?.name||draft.name}</b><div class="grow"></div><small>{ver?'留存于 '+fmt(versions.find(v=>v.id===ver)?.time,true):'当前文件'}</small></div>
+ <div class="row"><FileIcon name={item?.name||draft.name}/><b class="ellipsis" title={item?.name||draft.name}>{item?.name||draft.name}</b><div class="grow"></div><small>{ver?'留存于 '+fmt(versions.find(v=>v.id===ver)?.time,true):'当前文件'}</small></div>
  <Preview file={draft} {ver}/>
- <div class="path">{item?.rel||draft.p}</div>{#if item}<small class="path">SHA-256　{item.hash}</small>{/if}
+ <div class="viewerSource"><div class="path ellipsis" title={item?.rel||draft.p}>{item?.rel||draft.p}</div>{#if item}<small class="path ellipsis" title={item.hash}>SHA-256　{item.hash}</small>{/if}</div>
  <footer>{#if missingOriginal(draft)}<button class="primary" onclick={()=>relocate(null,draft)}>重新定位原件</button>
  {:else}{#if ver}<button onclick={()=>{ver=null;draft={...file(draft.id,draft.pid)}}}>切换当前文件</button>{:else}<button onclick={()=>openFile(draft,'show',null)}>定位</button>{/if}
  <button onclick={()=>go(draft.pid,1,draft.id)}>查看关联</button>{/if}
@@ -1185,21 +1185,40 @@
  <small>将引用 {draft.event?'事件「'+draft.event.title+'」':draft.ids.length+' 份资料'}，已有节点会直接定位。原件保留在原位置。</small>
  <footer><button onclick={close}>取消</button><button class="primary" disabled={!draft.boardId&&!draft.name.trim()} onclick={addToBoard}>加入并查看</button></footer>
  {:else if modal==='设置'}
- <div class="switch settingsTabs">{#each ['常规','AI 与 MCP','软件更新'] as t,i}<button class:active={settingTab===i} onclick={()=>settingTab=i}><Icon name={['Settings2','Bot','RefreshCw'][i]} size={16}/>{t}</button>{/each}</div>
+ <div class="switch settingsTabs">
+ {#each [[0,'常规','Settings2'],[3,'资料库','Database'],[1,'AI 与 MCP','Bot'],[2,'软件更新','RefreshCw']] as [i,t,icon]}
+ <button class:active={settingTab===i} aria-pressed={settingTab===i} onclick={()=>settingTab=i}><Icon name={icon} size={16}/>{t}</button>
+ {/each}
+ </div>
+ {#key settingTab}
+ <div class="settingsPage stack">
  {#if settingTab===2}
  {#if updateState}<UpdateSettings bind:state={updateState} {notify} install={installUpdate}/>{:else}<small>正在读取版本信息…</small>{/if}
  {:else if settingTab===1}
  <AgentSettings {lastAgent} {enabled} {toggle} {activity} {notify}/>
+ {:else if settingTab===3}
+ <section class="stack libraryCard">
+ <div class="row"><Icon name="HardDrive" color="var(--accent)"/><b>本地资料库</b><div class="grow"></div><small>磁盘可用 {size(free)}</small></div>
+ <div class="path">{dir}</div>
+ <small>此处保存项目记录、快照和预览缓存。更改位置时，关联的原件留在原处。</small>
+ <div class="row"><button onclick={chooseLocation}>更改位置…</button><button onclick={()=>call('folder')}>打开位置</button><button onclick={()=>confirmBox('清理临时副本','清理图片缓存和用系统程序打开历史快照时生成的临时文件。如曾在临时副本上编辑，请先另存。',async()=>notify('已清理 '+await call('cleanCache')+' 份临时文件'))}>清理临时副本</button></div>
+ </section>
+ {#each libraries.filter(d=>d!==dir) as lib}<div class="row"><small class="path grow">{lib}</small><button onclick={()=>confirmBox('切换资料库','重启并打开 '+lib+'？当前库会保留。',()=>call('switch',lib))}>{lib===storage?'切回初始库':'打开恢复库'}</button></div>{/each}
+ <section class="stack libraryCard">
+ <div class="row"><Icon name="ShieldCheck" color="var(--accent)"/><b>备份与恢复</b></div>
+ <small>建议备份到另一块磁盘。快照和备份未加密，请只恢复可信备份。恢复时会先校验新目录，保留当前库。</small>
+ <label class="check"><input type="checkbox" bind:checked={include}/>备份时附带已关联的工作原件</label>
+ <div class="row"><button onclick={backup}><Icon name="Database"/>备份到…</button><button onclick={recover}><Icon name="History"/>从备份恢复…</button></div>
+ </section>
  {:else}
  <Appearance bind:draft/>
  <label>扫描忽略规则，逗号分隔，支持 *<input bind:value={draft.ignore}/></label>
- <div class="row"><button onclick={()=>home('已移除')}>已移除的项目</button><div class="grow"></div><button class="primary" onclick={()=>{data.settings=draft;save();close()}}>保存设置</button></div>
- <hr/><b>本地资料库</b><div class="path">{dir}</div><div class="row"><button onclick={chooseLocation}>更改位置…</button><button onclick={()=>call('folder')}>打开位置</button><button onclick={()=>confirmBox('清理临时副本','清理图片缓存和用系统程序打开历史快照时生成的临时文件。如曾在临时副本上编辑，请先另存。',async()=>notify('已清理 '+await call('cleanCache')+' 份临时文件'))}>清理临时副本</button></div>
- {#each libraries.filter(d=>d!==dir) as lib}<div class="row"><small class="path grow">{lib}</small><button onclick={()=>confirmBox('切换资料库','重启并打开 '+lib+'？当前库会保留。',()=>call('switch',lib))}>{lib===storage?'切回初始库':'打开恢复库'}</button></div>{/each}
- <small>建议备份到另一块磁盘。快照和备份未加密，只恢复自己信任的备份。恢复会先校验新目录，保留当前库。</small>
- <label class="check"><input type="checkbox" bind:checked={include}/>备份时附带已关联的工作原件</label>
- <div class="row"><button onclick={backup}><Icon name="Database"/>备份到…</button><button onclick={recover}><Icon name="History"/>从备份恢复…</button></div>
- <small>FolioTrace　{updateState?.current||''}　·　Windows x64</small>{/if}
+ {/if}
+ </div>
+ {/key}
+ {#if settingTab===0}
+ <footer><button onclick={()=>home('已移除')}>已移除的项目</button><div class="grow"></div><button class="primary" onclick={()=>{data.settings=draft;save();close()}}>保存设置</button></footer>
+ {/if}
  {:else if modal==='恢复核验完成'}
  <div class="path">{draft.target}</div><p>已校验 {draft.count} 项，使用备份原件 {draft.moved} 份，失联 {draft.missing.length} 份。原库保留。</p>{#each draft.missing as s}<small>{s}</small>{/each}
  <footer><button onclick={close}>保留当前库</button><button class="primary" onclick={()=>call('switch',draft.target)}>重启并切换</button></footer>

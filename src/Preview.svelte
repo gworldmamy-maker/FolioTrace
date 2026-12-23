@@ -14,6 +14,7 @@
  }
  $: office=data?.office
  $: current=office?.pages?.[page-1]
+ $: canOpenOffice=!ver&&!file.status&&['doc','docx','ppt','pptx','xls','xlsx'].includes(ext(file.name))
  function release(){
   rendering++
   draw?.cancel()
@@ -134,8 +135,25 @@
  {:else}<small>当前预览未匹配，请核对原文</small>{/if}
  </div>
 {/if}
-{#if !ver&&!file.status&&['doc','docx','ppt','pptx','xls','xlsx'].includes(ext(file.name))}
- <button class="quiet accent" title="使用本机 Office 插件在独立窗口预览原件" disabled={opening} onclick={nativePreview}><Icon name="ExternalLink" size={15}/>Office 原版预览</button>
+{#if office||canOpenOffice}
+ <div class="officeTools">
+  {#if office}
+   <small>简易预览 · {office.type==='sheets'?'单元格值':'文字内容'}{office.partial?' · 已截取部分内容':''}</small>
+   {#if current}
+    <div class="row paging">
+     <button title="上一项" disabled={page<=1} onclick={()=>page--}><Icon name="ChevronLeft"/></button>
+     <select aria-label={office.type==='slides'?'选择幻灯片':'选择工作表'} bind:value={page}>
+      {#each office.pages as item,i}<option value={i+1}>{item.name}</option>{/each}
+     </select>
+     <small class="pageNumber" aria-live="polite">{page} / {office.pages.length}</small>
+     <button title="下一项" disabled={page>=office.pages.length} onclick={()=>page++}><Icon name="ChevronRight"/></button>
+    </div>
+   {:else}<small>Word · 只读</small>{/if}
+  {/if}
+  {#if canOpenOffice}
+   <button class="quiet accent" title="使用本机 Office 插件在独立窗口预览原件" disabled={opening} onclick={nativePreview}><Icon name="ExternalLink" size={15}/>Office 原版预览</button>
+  {/if}
+ </div>
  {#if nativeError}<small class="warn">{nativeError}</small>{/if}
 {/if}
 {#if err}<div class="warn">{err}</div><button onclick={()=>retry++}>重试</button>
@@ -144,17 +162,6 @@
  <div class="scroll"><img src={data.url} alt={file.name} class:real onclick={()=>real=!real}/></div>
  <button class="quiet" onclick={()=>real=!real}>{data.width} × {data.height}　{real?'适应窗口':'原始尺寸'}</button>
 {:else if office}
- <div class="row paging">
- {#if current}
-  <button title="上一项" disabled={page<=1} onclick={()=>page--}><Icon name="ChevronLeft"/></button>
-  <select aria-label={office.type==='slides'?'选择幻灯片':'选择工作表'} bind:value={page}>
-   {#each office.pages as item,i}<option value={i+1}>{item.name}</option>{/each}
-  </select>
-  <small>{page} / {office.pages.length}</small>
-  <button title="下一项" disabled={page>=office.pages.length} onclick={()=>page++}><Icon name="ChevronRight"/></button>
- {:else}<small>Word · 只读</small>{/if}
- </div>
- <small>简易预览 · {office.type==='sheets'?'单元格值':'文字内容'}{office.partial?' · 已截取部分内容':''}</small>
  {#key page}
  {#if office.type==='sheets'}
  <div class="rendered sheet">
@@ -164,7 +171,10 @@
   {:else}<small>这个工作表没有可显示的单元格。</small>{/if}
  </div>
  {:else if office.type==='slides'}
-  <div class="rendered slide"><h3>{current.text.split('\n')[0]||'此页未提取到文字'}</h3>{current.text.split('\n').slice(1).join('\n')}</div>
+  {@const lines=current.text.split('\n')}
+  <div class="rendered slide">
+   <div class="slideText"><h3>{lines[0]||'此页未提取到文字'}</h3>{lines.slice(1).join('\n')}</div>
+  </div>
  {:else if data.formatted}
   <div class="rendered">{@html data.formatted}</div>
  {:else}<pre class="rendered">{office.text}</pre>{/if}
@@ -222,6 +232,34 @@
  .slide,pre.rendered{white-space:pre-wrap}
  .slide{padding:16px 20px;background:var(--bg);border-radius:10px}
  .plain{font:12px/1.6 Consolas,monospace;padding:8px 4px;tab-size:4}
+ .officeTools{display:flex;flex-direction:column;align-items:center;gap:8px;width:100%;flex:none}
+ .pageNumber{min-width:8ch;text-align:center;font-variant-numeric:tabular-nums}
+ :global(.fileViewer) .officeTools{display:grid;grid-template-columns:1fr auto 1fr;min-height:34px;justify-items:center}
+ :global(.fileViewer) .officeTools>small:first-child{justify-self:start}
+ :global(.fileViewer) .officeTools>button{grid-column:3;justify-self:end}
+ :global(.fileViewer) .officeTools select{width:134px}
+ :global(.fileViewer) .preview{overflow:auto;justify-content:safe center}
+ :global(.fileViewer) .paging,:global(.fileViewer) .citation{flex-shrink:0}
+ :global(.fileViewer) .citation{min-height:36px}
+ :global(.fileViewer) .rendered,:global(.fileViewer) .scroll{
+  flex:1 0 74px;max-height:none;width:100%;overscroll-behavior:contain;scrollbar-gutter:stable;
+ }
+ :global(.fileViewer) .scroll{display:flex;background:var(--bg);border-radius:9px}
+ :global(.fileViewer) .scroll>*{flex:none;margin:auto}
+ :global(.fileViewer) .scroll>:not(.real){max-height:100%;object-fit:contain}
+ :global(.fileViewer) .slide{
+  display:flex;flex-direction:column;padding:clamp(16px,3vh,28px) clamp(18px,3.4vw,42px);
+  background:linear-gradient(125deg,color-mix(in srgb,var(--hue) 7%,var(--bg)),var(--bg) 58%);
+  font-size:15px;line-height:1.85;
+ }
+ :global(.fileViewer) .slideText{flex:none;margin:auto 0}
+ :global(.fileViewer) .slide h3{margin:0 0 .8em;font-size:1.3em;line-height:1.45}
+ :global(.fileViewer) .slide h3:before{content:'';display:block;width:32px;height:3px;border-radius:4px;background:var(--accent);margin-bottom:12px}
+ @media(max-width:760px){
+  :global(.fileViewer) .officeTools{display:flex;flex-direction:row;flex-wrap:wrap;justify-content:space-between}
+  :global(.fileViewer) .officeTools .paging{order:-1}
+  :global(.fileViewer) .officeTools select{width:108px}
+ }
 </style>
 
 

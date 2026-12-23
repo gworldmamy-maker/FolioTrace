@@ -11,15 +11,15 @@ InstallDir "$LOCALAPPDATA\Programs\FolioTrace"
 InstallDirRegKey HKCU "${APP_KEY}" "InstallLocation"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
-Icon "art\icon.ico"
-UninstallIcon "art\icon.ico"
+!define MUI_ICON "art\icon.ico"
+!define MUI_UNICON "art\icon.ico"
 BrandingText "FolioTrace   ${VERSION}"
 !define MUI_ABORTWARNING
 !define MUI_FINISHPAGE_RUN "$INSTDIR\FolioTrace.exe"
 !define MUI_WELCOMEPAGE_TITLE "安装FolioTrace"
-!define MUI_WELCOMEPAGE_TEXT "下一步可选择安装位置。安装后会为当前用户创建桌面和开始菜单快捷方式。$\r$\n$\r$\n需要 Windows 10/11 x64 和 Microsoft Edge WebView2 运行时。$\r$\n$\r$\n本地资料库默认位于 %LOCALAPPDATA%\FolioTrace，卸载时保留。更新前请退出正在运行的FolioTrace。"
+!define MUI_WELCOMEPAGE_TEXT "下一步可选择安装位置。安装后会为当前用户创建桌面和开始菜单快捷方式。$\r$\n$\r$\n需要 Windows 10/11 x64 和 Microsoft Edge WebView2 运行时。$\r$\n$\r$\n新资料库默认保存在安装目录下的 Library\FolioTrace。升级沿用原资料库，卸载时保留。更新前请退出 FolioTrace。"
 !insertmacro MUI_PAGE_WELCOME
-!define MUI_DIRECTORYPAGE_TEXT_TOP "可直接编辑下方路径，或点击「浏览」选择安装文件夹。升级时建议沿用原安装位置。更改程序位置不会迁移本地资料库。"
+!define MUI_DIRECTORYPAGE_TEXT_TOP "首次使用时，资料库默认跟随安装位置。目标不可写或已被占用时，改用 %LOCALAPPDATA%\FolioTrace。升级沿用已有资料库。"
 !define MUI_DIRECTORYPAGE_TEXT_DESTINATION "安装文件夹"
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE CheckDestination
 !insertmacro MUI_PAGE_DIRECTORY

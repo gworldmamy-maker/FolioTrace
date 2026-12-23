@@ -1,6 +1,6 @@
 const fs=require('node:fs'),f=fs.promises,path=require('node:path')
 const {DatabaseSync,backup}=require('node:sqlite')
-const {inside,copy,meta,safe,uid}=require('./catalog.cjs')
+const {Catalog,inside,copy,meta,safe,uid}=require('./catalog.cjs')
 const legacyDirectory='Xuye'
 const catalog=p=>path.join(p,'catalog.sqlite')
 const same=(a,b)=>path.relative(a,b)===''
@@ -10,10 +10,21 @@ function write(file,value){
  fs.writeFileSync(tmp,JSON.stringify(value),{flag:'wx',flush:true})
  fs.renameSync(tmp,file)
 }
+const entry=p=>fs.lstatSync(p,{throwIfNoEntry:false})
 function locate(home){
- if(!fs.existsSync(config(home)))return home
+ if(!entry(config(home)))return home
  const {directory}=JSON.parse(fs.readFileSync(config(home),'utf8'))
- if(!path.isAbsolute(directory)||!fs.existsSync(catalog(directory))||fs.lstatSync(directory).isSymbolicLink())throw Error('找不到 FolioTrace 资料库，请连接原磁盘后重试。')
+ const unavailable=()=>Error('找不到 FolioTrace 资料库，请连接原磁盘后重试。')
+ if(typeof directory!=='string'||!path.isAbsolute(directory)||path.resolve(directory)!==directory)throw unavailable()
+ // Check each ancestor before descending. A replaced Library junction must
+ // not redirect an existing installation to a different user's catalogue.
+ const root=path.parse(directory).root
+ let current=root
+ for(const part of directory.slice(root.length).split(path.sep)){
+  current=path.join(current,part)
+  if(!entry(current)?.isDirectory())throw unavailable()
+ }
+ if(!entry(catalog(directory))?.isFile())throw unavailable()
  return directory
 }
 async function copyFiles(src,dst,job,report){
@@ -89,13 +100,31 @@ async function migrate(home,source,target,job={},report=()=>{},lib,upgrade=false
   throw e
  }
 }
-async function initialize(home,isolated){
- if(fs.existsSync(config(home)))return locate(home)
- if(isolated||fs.existsSync(catalog(home)))return home
+async function freshLibrary(home,runtime){
+ const app=path.dirname(runtime)
+ if(path.basename(runtime).toLowerCase()!=='runtime'||!fs.existsSync(path.join(app,'FolioTrace.exe')))return home
+ const parent=path.join(app,'Library'),target=path.join(parent,'FolioTrace')
+ // Never adopt an unknown library (for example, another Windows user's copy).
+ // Only the per-user location pointer authorizes opening a non-default catalogue.
+ try{
+  await safe(app)
+  if(!entry(parent))fs.mkdirSync(parent)
+  if(!entry(parent)?.isDirectory()||entry(target))return home
+  fs.mkdirSync(target)
+  new Catalog(target).close()
+ }catch{return home}
+ // Commit the location only after SQLite has successfully created the catalogue.
+ // Keep a failed write visible instead of silently switching an existing user.
+ write(config(home),{directory:target})
+ return target
+}
+async function initialize(home,isolated,runtime=__dirname){
+ if(entry(config(home)))return locate(home)
+ if(isolated||entry(catalog(home)))return home
  // Only used to discover a pre-1.7 installation once.
  const prior=path.join(path.dirname(home),legacyDirectory)
  const target=path.join(home,'Library')
- if(fs.existsSync(catalog(prior))){
+ if(entry(catalog(prior))){
   try{
    const pref='updates/preferences.json'
    if(fs.existsSync(path.join(prior,pref))&&!fs.existsSync(path.join(home,pref)))await copy(path.join(prior,pref),path.join(home,pref))
@@ -103,6 +132,6 @@ async function initialize(home,isolated){
   }catch(e){throw Error('升级资料库失败，原库已保留。'+(e.code||e.message.replaceAll(prior,'原资料库')))}
   return target
  }
- return home
+ return freshLibrary(home,runtime)
 }
 module.exports={initialize,migrate,locate,legacyDirectory}

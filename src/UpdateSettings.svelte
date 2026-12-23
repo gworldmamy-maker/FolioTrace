@@ -45,17 +45,24 @@
   {:else if state.checked}<small>上次检查　{new Date(state.checked).toLocaleString()}</small>{/if}
   {#if ready}<small>关闭设置可稍后安装。更新包已通过签名和完整性校验。</small>{/if}
  </div>
+ <div class="automatic">
  <label class="check"><input type="checkbox" checked={state.auto} disabled={saving||phase==='installing'} onchange={configure}/>自动检查并下载更新</label>
  <small>启动后及每隔 12 小时检查稳定版。下载完成后，由你决定何时重启。关闭此选项后仍可手动检查并下载。</small>
- <div class="source">GitHub Releases　·　{state.repo}</div>
+ </div>
+ <div class="channel"><Icon name="PackageCheck" size={16}/>稳定版　·　GitHub Releases<span>{state.repo}</span></div>
 </section>
 <style>
- section{display:grid;gap:12px;padding:6px 2px}
- .identity{display:flex;align-items:center;gap:14px}
+ section{display:flex;flex-direction:column;gap:16px;min-height:100%;padding:0 2px}
+ .identity{display:flex;align-items:center;gap:16px;padding:clamp(20px,4vh,34px) 22px;background:linear-gradient(110deg,var(--sel),var(--soft));border-radius:16px}
+ .identity h2{font-size:22px;margin-bottom:5px}
  .identity img{filter:drop-shadow(0 4px 7px #1234)}
- .status{display:grid;gap:7px;padding:17px 18px;border-radius:15px;background:color-mix(in srgb,var(--sel) 55%,transparent);border:1px solid var(--rule);margin:8px 0}
+ .status{display:grid;gap:7px;padding:17px 18px;border-radius:15px;background:var(--panel);border:1px solid var(--line);overflow-wrap:anywhere}
  .status .row{color:var(--accent)}
  .status p{margin:1px 0;font-size:13px;line-height:1.75}
  progress{width:100%;height:6px;accent-color:var(--accent)}
- .source{color:var(--muted);font-size:12px;border-top:1px solid var(--rule);padding-top:12px;user-select:text}
+ .automatic{display:grid;gap:10px;background:var(--soft);padding:20px;border-radius:15px}
+ .automatic small{max-width:65ch;line-height:1.8}
+ .channel{display:flex;align-items:center;gap:8px;margin-top:auto;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:16px;user-select:text}
+ .channel span{margin-left:auto}
+ @media(max-height:650px){section{gap:12px}.identity,.automatic{padding:16px}}
 </style>

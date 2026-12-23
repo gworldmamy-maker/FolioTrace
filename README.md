@@ -1,8 +1,8 @@
-# FolioTrace
+<h1><img src="art/icon.png" width="44" alt="" align="absmiddle"> FolioTrace</h1>
 
 **把本地文件、项目历程和交付版本放在一起。** FolioTrace 是一款 Windows 桌面应用。关联已有文件夹，就能在原有目录上整理资料、画流程图、记录关键决策，回看某次汇报用过的文件。
 
-[下载 Windows x64 安装版](https://github.com/gworldmamy-maker/FolioTrace/releases/download/v1.7.1/FolioTrace-1.7.1-setup.exe) · [下载免安装版](https://github.com/gworldmamy-maker/FolioTrace/releases/download/v1.7.1/FolioTrace-1.7.1-windows-x64.zip) · [最新发布](https://github.com/gworldmamy-maker/FolioTrace/releases/latest) · [使用指南](docs/使用指南.md) · [接入 AI Agent](docs/Agent接入.md)
+[下载 Windows x64 安装版](https://github.com/gworldmamy-maker/FolioTrace/releases/download/v1.7.2/FolioTrace-1.7.2-setup.exe) · [下载免安装版](https://github.com/gworldmamy-maker/FolioTrace/releases/download/v1.7.2/FolioTrace-1.7.2-windows-x64.zip) · [最新发布](https://github.com/gworldmamy-maker/FolioTrace/releases/latest) · [使用指南](docs/使用指南.md) · [接入 AI Agent](docs/Agent接入.md)
 
 ![项目首页，可按分类展开项目，查看置顶项目、当前阶段与最近进展](docs/images/projects.png)
 
@@ -53,7 +53,9 @@
 - 安装向导支持自选目录。免安装版请完整解压，再打开 `FolioTrace.exe`。两种版本共用当前 Windows 用户的本地资料库，请避免同时运行。
 - 需要 Microsoft Edge WebView2 Runtime。基础功能可离线使用，Office 原版预览需要对应的本机预览插件。
 - 从 1.6.0 起，程序默认自动检查 GitHub Releases 并下载新版。打开「设置 → 软件更新」也能手动检查。保存工作后点击「重启并更新」，程序将在原目录完成升级。更早版本请先手动安装。
-- 更新时验证 Ed25519 清单签名和程序包 SHA-256。Windows 可执行文件未使用 Authenticode 签名。更新请求不上传项目资料。资料库可在「设置 → 常规 → 本地资料库 → 更改位置」迁移，默认位置为 `%LOCALAPPDATA%\FolioTrace`，重要原件请另行备份。
+- 首次使用时，资料库默认建在 `FolioTrace.exe` 所在目录下的 `Library\FolioTrace`，存放项目记录、快照和预览缓存。请选用自己的可写目录。若无法创建该目录或位置已被占用，则使用 `%LOCALAPPDATA%\FolioTrace`。资料库路径配置、Agent 连接信息和软件更新缓存仍在当前用户目录。
+- 升级、重装和更换程序位置都会沿用原资料库。要换盘，请在「设置 → 资料库」中选择「更改位置」。卸载会保留资料库，手动删除或移动整个程序文件夹前请先迁移资料库，重要原件请另行备份。
+- 更新时验证 Ed25519 清单签名和程序包 SHA-256。Windows 可执行文件未使用 Authenticode 签名。更新请求不上传项目资料。
 
 ## 从源码构建
 

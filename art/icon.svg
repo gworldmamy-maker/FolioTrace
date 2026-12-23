@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256">
+  <title>FolioTrace · 掠页</title>
+  <defs>
+    <linearGradient id="porcelain" x1=".18" y1="0" x2=".72" y2="1">
+      <stop stop-color="#fffffd"/><stop offset="1" stop-color="#f1efe9"/>
+    </linearGradient>
+    <linearGradient id="ink" x1=".36" y1="0" x2=".6" y2=".9">
+      <stop stop-color="#232528"/><stop offset="1" stop-color="#08090b"/>
+    </linearGradient>
+    <linearGradient id="lacquer" x1=".7" y1="0" x2=".24" y2="1">
+      <stop stop-color="#e62c13"/><stop offset=".62" stop-color="#ff4921"/><stop offset="1" stop-color="#ff7638"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#porcelain)" stroke="#dfded9" stroke-width=".8" d="M128 5 C181 5 207 3 228 21 Q244 35 248 60 C252 85 252 171 248 196 Q244 221 228 235 C207 253 181 251 128 251 S49 253 28 235 Q12 221 8 196 C4 171 4 85 8 60 Q12 35 28 21 C49 3 75 5 128 5Z"/>
+  <path fill="url(#ink)" d="M33 147C110 122 91 51 177 36C150 60 159 87 143 108C177 88 180 79 205 93L223 102C187 101 185 138 143 152C109 163 83 159 39 208C58 166 100 143 144 118C95 141 74 146 33 147Z"/>
+  <path fill="url(#lacquer)" d="M54 211C99 154 143 177 181 138C151 199 107 175 54 211Z"/>
+</svg>
