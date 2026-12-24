@@ -1,4 +1,5 @@
 <script>
+ import {slide} from './slide.mjs'
  import {palettes} from './themes'
  import Icon from './Icon.svelte'
  export let draft
@@ -28,7 +29,7 @@
   {/each}
  </div>
  <b>明暗模式</b>
- <div class="mode" role="group" aria-label="明暗模式" style:--segment={modes.findIndex(([key])=>key===mode)}>
+ <div class="mode" use:slide role="group" aria-label="明暗模式" style:--segment={modes.findIndex(([key])=>key===mode)}>
   {#each modes as [name,icon]}
    <button class="quiet" class:pick={mode===name} aria-pressed={mode===name} onclick={()=>draft={...draft,mode:name,dark:name==='深色'}}>
     <Icon name={icon} size={15}/>{name}
@@ -47,7 +48,7 @@
   <b>{label}</b>
   <div class="switches" role="group" aria-label={label}>
    {#each items as [key,name]}
-    <label class="check"><input type="checkbox" checked={!!draft[key]} onchange={e=>draft={...draft,[key]:e.target.checked}}/>{name}</label>
+    <label class="check"><input type="checkbox" use:slide checked={!!draft[key]} onchange={e=>draft={...draft,[key]:e.target.checked}}/>{name}</label>
    {/each}
   </div>
  {/each}
@@ -128,19 +129,19 @@
  .swatches :global(svg){filter:drop-shadow(0 1px 1px #12203480)}
  .switches .check{min-height:25px}
  .switches input{
-  appearance:none;width:32px;height:19px;position:relative;padding:0;border:none;border-radius:18px;
+  appearance:none;width:38px;height:22px;position:relative;padding:0;border:none;border-radius:18px;
   background:color-mix(in srgb,var(--muted) 38%,var(--panel));box-shadow:inset 0 0 0 1px var(--line);
  }
  .switches input:checked{background:color-mix(in srgb,var(--solid) 68%,var(--accent))}
  .switches input{transition:background-color .18s,box-shadow .18s;cursor:pointer}
  .switches label:hover input{box-shadow:0 0 0 3px var(--ring),inset 0 0 0 1px var(--line)}
- .switches input:active:before{width:18px}
- .switches input:checked:active:before{transform:translateX(10px)}
+ .switches input:active:before{width:21px}
+ .switches input:checked:active:before{transform:translateX(13px)}
  .switches input:before{
-  content:"";position:absolute;background:white;width:15px;height:15px;border-radius:50%;
+  content:"";position:absolute;background:white;width:18px;height:18px;border-radius:50%;
   top:2px;left:2px;box-shadow:0 1px 3px #0003;transition:transform .22s var(--spring),width .13s;
  }
- .switches input:checked:before{transform:translateX(13px)}
+ .switches input:checked:before{transform:translateX(16px)}
  :global(.reduce) .switches input:before{transition:none}
  :global(.reduce) .appearance button:active{transform:none}
  @media(prefers-reduced-motion:reduce){

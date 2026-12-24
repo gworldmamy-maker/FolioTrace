@@ -1,0 +1,183 @@
+/* One moving selection per group. Track geometry stays fixed during the drag. */
+.shell :is(.switch,.tabs,.appearance .mode,.switches input){touch-action:pan-y}
+.shell :is(.switch,.tabs,.appearance .mode)>button{touch-action:pan-y}
+.shell .tabIndicator{transform:translateX(calc(var(--slide-pos,var(--tab))*100%));pointer-events:none}
+.shell .switch.viewSwitch{--count:2}
+.shell .switch.shelfSwitch{--count:3}
+.shell .rail button:is([title^="收起 "],[title^="展开 "]){min-width:24px;min-height:24px;padding:0}
+.shell .dirRow :is(.dirToggle,.dirSpacer){width:24px}
+.shell .dirRow button.dirToggle{min-height:24px}
+.shell .viewSwitch>button{width:36px;padding:0}
+.shell .shelfSwitch>button{min-width:0;flex:1 1 0}
+.shell .switches input[data-sliding]::before{
+ width:18px;transform:translateX(calc(16px * var(--slide-pos)));transition:none;
+}
+.shell :is(.switch,.tabs,.appearance .mode)[data-sliding]{
+ cursor:grabbing;
+ &>button{cursor:grabbing;transform:none;color:var(--ink);background-color:transparent}
+ &::before,&>.tabIndicator{transition:none}
+}
+.shell :is(.switch,.tabs,.mode)>button:active:enabled{transform:none}
+.shell .appearance .switches label{width:max-content;max-width:100%;cursor:pointer;min-height:28px}
+.shell :is(.tabs,.switch,.appearance .mode)>button[aria-pressed=true]{font-weight:600}
+.shell :is(.tabs,.switch,.mode)>button:focus-visible{outline-offset:-2px}
+.shell :is(.rail,.groupList,.folders,.shelf,.dirHeader,header,.summary,.floating,.commandMenu,.fileHead) button:focus-visible{
+ outline:2px solid var(--accent);outline-offset:-2px;
+}
+.shell :is(.rail,.folders,.groupList,.shelf) button.active{color:var(--accent)}
+.shell .templates button[aria-pressed=true]{
+ border-radius:var(--radius);border-color:var(--ring);
+ box-shadow:inset 0 0 0 1px var(--accent);
+}
+.shell :is(.themeBtn,.dirPanel,.summary button.quiet,.dirHeader button.quiet,.historyNav button,.bar button,.floating button){
+ border-radius:min(10px,var(--radius));
+}
+.shell .tools :is(button,button.dirPanel):has(>svg:only-child){
+ padding:0;width:34px;justify-content:center;
+}
+.shell :is(.summary,.dirHeader,.historyNav,.brand) button.quiet{min-width:26px;min-height:26px}
+.shell .fileHead button.quiet{background:transparent;border-radius:6px}
+.shell .fileHead button.quiet:hover{color:var(--accent)}
+.shell button:disabled{cursor:default}
+.shell :is(.floating,.bar,.tools,.heading,.projectHead,.page,.inspector,.dialog) button:enabled:focus-visible{
+ outline:2px solid var(--accent);outline-offset:1px;
+}
+.shell .floating button:enabled:focus-visible,.shell .bar button:enabled:focus-visible,
+.shell .viewSwitch button:enabled:focus-visible,.shell .settingsTabs button:enabled:focus-visible,
+.shell .appearance .mode button:enabled:focus-visible{outline-offset:-2px}
+.shell .bar{gap:8px;padding:10px 14px}
+.shell .bar .toolSet{
+ flex:none;display:inline-flex;align-items:center;gap:1px;padding:2px;
+ border-radius:var(--radius);border:1px solid var(--edge);
+ background:var(--sheen),var(--face);box-shadow:var(--lift);
+}
+.shell .bar .toolSet button{
+ background:transparent;box-shadow:none;border:none;
+ height:28px;min-width:29px;font-size:13px;padding:0 7px;
+ border-radius:calc(var(--radius) - 3px);gap:5px;
+}
+.shell .bar .toolSet button:has(svg:only-child){padding-inline:6px}
+.shell .bar .toolSet button.active{
+ background:var(--sel)!important;box-shadow:inset 0 0 0 1px var(--ring);
+}
+.shell .bar .zoomSet small{width:38px;text-align:center;font-variant-numeric:tabular-nums}
+.shell .bar .toolSet button:hover:enabled,.shell .floating button:hover:enabled{background:var(--hover);color:var(--accent)}
+.shell .floating.row{border-radius:calc(var(--radius) + 6px);padding:6px;gap:3px}
+.shell .floating.row>small{padding:0 7px}
+.shell .floating.row button{font-size:13px;border-radius:var(--radius);min-width:32px}
+.shell .floating.row button.connect{background:var(--sel)}
+.shell .floating.row button:is(.removeSelected,[title^="删除"],[title^="移除"]):hover{
+ color:var(--danger);background:color-mix(in srgb,currentColor 10%,transparent)
+}
+@container(max-width:1020px){
+ .shell .bar{gap:5px;padding-inline:8px}
+ .shell .bar .toolSet button{padding-inline:5px;gap:4px}
+ .shell .bar .toolSet button span{display:none}
+}
+@container(max-width:845px){
+ .shell .bar{gap:4px}
+ .shell .bar .toolSet button,.shell .bar .toolSet button:has(svg:only-child){min-width:26px;padding-inline:4px}
+ .shell .bar .zoomSet small{width:34px}
+}
+@container(max-width:745px){
+ .shell .bar{flex-wrap:wrap}
+ .shell .bar .grow{flex-basis:100%;height:0;margin-block:-2px}
+ .shell .bar input{flex:1 1 100px}
+ .shell .bar select{width:155px}
+ .shell .bar .zoomSet{margin-left:auto}
+}
+@media (not (prefers-reduced-transparency:reduce)) and (forced-colors:none) and (not (prefers-contrast:more)){
+ .shell.glass:not(.opaque){
+  --ink-active:color-mix(in srgb,var(--ink) 36%,var(--accent));
+  --pane:color-mix(in srgb,var(--panel) 32%,transparent);
+  --mist:color-mix(in srgb,var(--panel) 56%,transparent);
+  --over:color-mix(in srgb,var(--panel) 47%,transparent);
+  --thin:color-mix(in srgb,var(--ink) 10%,transparent);
+  --tray:inset 0 1px 0 var(--action-edge),0 1px 2px #0a27510a,0 3px 8px -5px var(--shadow);
+  --muted:#48566b;
+  --well:#344d7012;
+  --glass:color-mix(in srgb,var(--panel) 70%,transparent);
+  --chosen:color-mix(in srgb,var(--panel) 61%,transparent);
+ }
+ .shell.glass.dark:not(.opaque){
+  --pane:#111a2959;--mist:#141b2a68;--over:#ffffff12;--thin:#c6deff22;
+  --muted:#bac6d9;--well:#050c1c40;--chosen:#ffffff22;--glass:#172134c9;
+ }
+ .shell.glass:not(.opaque) :is(.files,.work){background:transparent}
+ .shell.glass:not(.opaque) :is(.shelf,.folders,.inspector){
+  background:var(--sheen),var(--pane);border-color:var(--thin)
+ }
+ .shell.glass:not(.opaque) .filemain{
+  background:radial-gradient(ellipse 82% 140px at 85% -20px,var(--wash),transparent),var(--pane);
+ }
+ .shell.glass:not(.opaque) .filelist{background:var(--mist)}
+ .shell.glass:not(.opaque) .fileHead{
+  background:var(--well);border-block:1px solid var(--thin);
+ }
+ .shell.glass:not(.opaque) .fileline:not(.active):hover{background:var(--over)}
+ .shell.glass:not(.opaque) .stagebox{
+  background-color:var(--mist);background-image:radial-gradient(var(--thin) .86px,transparent 1.1px)
+ }
+ .shell.glass:not(.opaque) .bar{
+  background:linear-gradient(100deg,var(--pane),transparent),var(--chrome);border-color:var(--thin)
+ }
+ .shell.glass:not(.opaque) :is(.bar .toolSet,.tools .dirPanel,header .search,.heading select,.metadata .toBoard,.batch .toBoard){
+  background:var(--action-sheen),var(--action-face);
+  border:1px solid var(--action-edge);box-shadow:var(--tray);
+  backdrop-filter:var(--action-filter);border-radius:var(--radius);
+ }
+ .shell.glass:not(.opaque) header .search:hover{background-color:var(--action-hover)!important}
+ .shell.glass:not(.opaque) .heading select{color:var(--ink)}
+ .shell.glass:not(.opaque) .bar .toolSet button:hover:enabled,
+ .shell.glass:not(.opaque) .floating button:hover:enabled{
+  background-color:var(--over);box-shadow:var(--tray)!important;color:var(--ink-active)
+ }
+ .shell.glass:not(.opaque) :is(.bar .toolSet button.active,.floating button.active,.floating button.connect,.templates button.active){
+  background:var(--action-sheen),var(--ring)!important;color:var(--ink-active);box-shadow:var(--tray)!important
+ }
+ .shell.glass:not(.opaque) :is(.bar .toolSet,.floating) button:active:enabled{box-shadow:var(--action-pressed)!important}
+ .shell.glass:not(.opaque) .floating.row,.shell.glass:not(.opaque) .commandMenu{
+  background:var(--action-sheen),var(--glass);
+  border-color:var(--action-edge);backdrop-filter:blur(21px) saturate(150%);
+  box-shadow:var(--tray),0 10px 30px -8px var(--shadow),0 0 0 1px var(--thin);
+ }
+ .shell.glass:not(.opaque) :is(.folders,.rail,.groupList,.shelf,.cats) button.active:not(.switch button),
+ .shell.glass:not(.opaque) .dirRow.active{
+  background:var(--action-sheen),var(--chosen)!important;
+  color:var(--ink-active);box-shadow:var(--tray);
+ }
+ .shell.glass:not(.opaque) :is(.tabs,.switch,.appearance .mode){
+  background:var(--well);box-shadow:inset 0 1px 2px #051d4112,inset 0 0 0 1px var(--thin);
+ }
+ .shell.glass:not(.opaque) :is(.switch,.appearance .mode)::before,
+ .shell.glass:not(.opaque) .tabIndicator{
+  background:var(--action-sheen),var(--chosen)!important;box-shadow:var(--tray);
+  backdrop-filter:var(--action-filter);
+ }
+ .shell.glass:not(.opaque) :is(.tabs,.switch,.appearance .mode)>button[aria-pressed=true]{
+  color:var(--ink-active)
+ }
+ .shell.glass:not(.opaque) :is(.tabs,.switch,.mode)[data-sliding]>button[aria-pressed=true]{color:var(--ink)}
+ .shell.glass:not(.opaque) :is(.rail,.cats,.folders,.groupList,.dirHeader,.summary,.brand,.historyNav,.shelf,.commandMenu,.overview,.dialogHead) button:not(.active,.purge,.primary,.pick,.switch button):hover:enabled,
+ .shell.glass:not(.opaque) header button.quiet:hover:enabled{
+  background:var(--action-sheen),var(--over)!important;
+  box-shadow:var(--tray)!important;
+ }
+ .shell.glass:not(.opaque) .dialog.projectForm .body footer{
+  margin-inline:-24px;padding-inline:24px;border-radius:0;background:var(--pane);
+ }
+ .shell.glass:not(.opaque) .dialog .source{background:var(--pane);border-radius:var(--radius);border-color:var(--thin)}
+ .shell.glass:not(.opaque) .tools .dirPanel:hover{background-color:var(--action-hover)}
+ .shell.glass:not(.opaque) .tools button[aria-haspopup=menu]{
+  color:var(--ink-active);font-weight:600;background-color:var(--ring);
+ }
+ .shell.glass:not(.opaque) .floating.row button:is(.removeSelected,[title^="删除"],[title^="移除"]):hover{
+  color:var(--danger);background:color-mix(in srgb,currentColor 10%,transparent)
+ }
+}
+@media (forced-colors:active){
+ .shell .toolSet,.shell .switches input,.shell .switches input::before{border:1px solid ButtonText}
+ .shell .switches input:checked{background:Highlight}
+ .shell .switches input::before{background:ButtonText}
+ .shell .switches input:checked::before{background:HighlightText}
+}

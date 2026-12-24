@@ -49,6 +49,7 @@ async function testNative(){
  console.log('PASS native selection, estimate, scan, source preview, restart')
 }
 async function run(){
+ if(process.argv.includes('controls'))return require('./layout.cjs')({start,stop,sleep,out,controls:true})
  if(process.argv.includes('layout'))return require('./layout.cjs')({start,stop,sleep,out})
  if(process.argv.includes('window'))return require('./window.cjs')({start,stop,db,sleep,out})
  if(process.argv.includes('startup-lock'))return require('./startup-lock.cjs')({start,stop,db,sleep,out})

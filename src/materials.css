@@ -39,23 +39,23 @@
 
 /* Static pools of colour under a small number of frosted surfaces. No blur on scrolling cards. */
 .shell.glass{
- --bg:color-mix(in srgb,var(--hue) 10%,#eef3fa);
- --rail:color-mix(in srgb,var(--hue) 15%,#f5faff);
- --pool:color-mix(in srgb,var(--hue) 42%,transparent);
- --reflection:#94aeff3d;
+ --bg:color-mix(in srgb,var(--hue) 6%,#f2f5fb);
+ --rail:color-mix(in srgb,var(--hue) 10%,#f5faff);
+ --pool:color-mix(in srgb,var(--hue) 27%,transparent);
+ --reflection:#afa4fa32;
  --rim:#ffffffe8;
  --shadow:color-mix(in srgb,var(--solid) 12%,#15233c19);
  --face:color-mix(in srgb,var(--panel) 68%,transparent);
- --field:color-mix(in srgb,var(--panel) 64%,transparent);
+ --field:color-mix(in srgb,var(--panel) 45%,transparent);
  --chrome:color-mix(in srgb,var(--panel) 43%,transparent);
  --sheet:color-mix(in srgb,var(--panel) 83%,transparent);
  --tile:color-mix(in srgb,var(--panel) 76%,transparent);
- --well:color-mix(in srgb,var(--solid) 9%,transparent);
+ --well:color-mix(in srgb,var(--solid) 7%,transparent);
  --sheen:linear-gradient(132deg,#ffffff38,transparent 42%,#ffffff0d 74%,#ffffff28);
  --button-glint:linear-gradient(169deg,#ffffff29,transparent 54%,#0000000d),linear-gradient(12deg,#ffffff0e,transparent 30%);
  --lift:inset 0 1px 0 var(--rim),inset 0 -1px 1px #ffffff1a,0 2px 4px color-mix(in srgb,var(--shadow) 36%,transparent);
  --elev:var(--lift),0 9px 25px -10px var(--shadow);
- --radius:17px;--group:19px;--corner:21px;--window:26px;
+ --radius:12px;--group:15px;--corner:19px;--window:24px;
  background:
   radial-gradient(ellipse 54% 66% at 1% 8%,var(--pool),transparent 97%),
   radial-gradient(ellipse 53% 46% at 87% 100%,var(--pool),transparent 96%),
@@ -155,9 +155,9 @@
 .shell .preferences :is(.libraryCard,.controlCard){border-radius:var(--corner)}
 
 /* Shared actions. Target ordinary controls, not window controls, swatches or canvas handles. */
-.shell :is(.dialog,.page,.projectHead,.tools,.bar,.batch,.inspector,.agentPanel)
+.shell :is(.dialog,.page,.projectHead,.tools,.bar,.batch,.inspector,.agentPanel,.filelist)
  button:not(.quiet,.primary,.active,.panel,.line,.purgeConfirm,.toBoard,.pick,.scopeChip,
- .switch button,.tabs button,.appearance button,.folderColors button,.swatches button,.mode button,.materials button){
+ .toolSet button,.switch button,.tabs button,.appearance button,.folderColors button,.swatches button,.mode button,.materials button){
  background:var(--action-sheen,var(--sheen)),var(--action-face,var(--face));
  backdrop-filter:var(--action-filter,none);
  border-radius:var(--radius);
@@ -197,21 +197,23 @@
 }
 .shell :is(.switch,.tabs)>button:focus:not(:focus-visible){outline:none}
 .shell :is(.switch,.tabs)>button:focus-visible{outline:2px solid var(--accent);outline-offset:-1px}
-.shell :is(.settingsTabs,.appearance .mode){
+.shell :is(.settingsTabs,.appearance .mode,.shelfSwitch,.viewSwitch){
  position:relative;isolation:isolate;--gap:2px;--count:4;
 }
 .shell .appearance .mode{--gap:3px;--count:3;border-radius:var(--group)}
-.shell :is(.settingsTabs,.appearance .mode)::before{
+.shell :is(.settingsTabs,.appearance .mode,.shelfSwitch,.viewSwitch)::before{
  content:"";position:absolute;pointer-events:none;inset:3px auto 3px 3px;
  width:calc((100% - 6px + var(--gap))/var(--count) - var(--gap));
- transform:translateX(calc(var(--segment) * (100% + var(--gap))));
+ transform:translateX(calc(var(--slide-pos,var(--segment)) * (100% + var(--gap))));
  background:var(--sheen),var(--chosen);
  border-radius:calc(var(--group) - 3px);
  box-shadow:inset 0 0 0 1px var(--line),var(--lift);
  transition:transform .26s var(--spring);
 }
-.shell :is(.settingsTabs,.appearance .mode)>button{position:relative}
-.shell .settingsTabs.switch>button.active{background:transparent!important;box-shadow:none}
+.shell :is(.settingsTabs,.appearance .mode,.shelfSwitch,.viewSwitch)>button{position:relative}
+
+
+.shell :is(.settingsTabs,.shelfSwitch,.viewSwitch).switch>button.active{background:transparent!important;box-shadow:none}
 /* The face and the highlights must both transmit the surface behind the control.
    Keep text at full opacity. Fall back to the solid actions for accessibility. */
 @media (not (prefers-reduced-transparency:reduce)) and (forced-colors:none) and (not (prefers-contrast:more)){
@@ -265,7 +267,7 @@
   &:hover:enabled{background-color:color-mix(in srgb,var(--button-bg) 90%,var(--solid))}
   &:active:enabled{box-shadow:var(--action-pressed)}
  }
- .shell.glass:not(.opaque) :is(.settingsTabs,.appearance .mode)::before{
+ .shell.glass:not(.opaque) :is(.settingsTabs,.appearance .mode,.shelfSwitch,.viewSwitch)::before{
   background:var(--action-sheen),var(--action-hover);
   box-shadow:var(--action-depth);
   backdrop-filter:var(--action-filter);

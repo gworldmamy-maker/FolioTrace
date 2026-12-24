@@ -1,4 +1,5 @@
 <script>
+ import {slide} from './slide.mjs'
  import {onMount,tick} from 'svelte'
  import {colors} from './themes'
  import {available,missingOriginal,browsingRoots} from './availability.mjs'
@@ -895,7 +896,7 @@
  {#if page==='最近浏览'}<button onclick={()=>confirmBox('清空最近浏览','仅清除应用内打开记录。',()=>{data.recent=[];save()})}>清空记录</button>
  {:else if page==='公共资料'}<small>仅显示手动加入的资料</small>
  {:else if cards.length}
- <div class="switch"><button class:active={!data.settings.list} title="卡片" onclick={()=>update(data.settings,'list',false)}><Icon name="LayoutGrid"/></button><button title="列表" class:active={data.settings.list} onclick={()=>update(data.settings,'list',true)}><Icon name="List"/></button></div>
+ <div class="switch viewSwitch" use:slide role="group" aria-label="项目视图" style:--segment={data.settings.list?1:0}><button aria-pressed={!data.settings.list} class:active={!data.settings.list} title="卡片" onclick={()=>update(data.settings,'list',false)}><Icon name="LayoutGrid"/></button><button title="列表" aria-pressed={!!data.settings.list} class:active={data.settings.list} onclick={()=>update(data.settings,'list',true)}><Icon name="List"/></button></div>
  <select bind:value={grouping}><option value="">不分组</option><option value="单位">按单位</option><option value="年份">按年份</option></select>
  <select bind:value={order}><option>最近使用</option><option>创建时间</option><option>名称</option></select>
  {/if}</div>
@@ -935,7 +936,7 @@
  <div class="row"><h1 class="ellipsis" title={p.name}>{p.name}</h1><span class="stage">{p.stage}</span>{#if p.archived}<small>已归档</small>{/if}
  <div class="grow"></div>{#if tab!==1}<button onclick={binding}><Icon name="FolderPlus"/>关联资料</button>{/if}
  <button title="项目操作" aria-haspopup="menu" onclick={e=>projectMenu(e,p)}><Icon name="MoreHorizontal"/></button></div>
-  <div class="tabs" style={'--tab:'+tab}><div class="tabIndicator"></div>{#each tabs as t,i}<button title={t+'  Ctrl + '+(i+1)} class:current={tab===i} onclick={()=>changeTab(i)}><Icon name={['LayoutGrid','Files','Network','History','Boxes'][i]} size={16}/>{t}</button>{/each}</div>
+  <div class="tabs" role="group" aria-label="项目页面" use:slide style={'--tab:'+tab}><div class="tabIndicator"></div>{#each tabs as t,i}<button title={t+'  Ctrl + '+(i+1)} aria-pressed={tab===i} class:current={tab===i} onclick={()=>changeTab(i)}><Icon name={['LayoutGrid','Files','Network','History','Boxes'][i]} size={16}/>{t}</button>{/each}</div>
  </div>
  {#key pid}
  {#if tab===0}
@@ -951,7 +952,7 @@
  <div class="panel"><Cover {p}/><div class="pad stack"><h2>{types[p.type]}</h2>
  {#each p.fields.filter(x=>Array.isArray(x.value)?x.value.length:x.value||x.value===0) as field}<div><small>{field.name}</small><div>{Array.isArray(field.value)?field.value.join('、'):field.value??'—'}</div></div>{:else}<button class="quiet accent" onclick={()=>editProject(p)}>补充项目字段 <Icon name="Pencil" size={14}/></button>{/each}
  <small>创建于 {fmt(p.created)}</small></div></div>
- <div class="panel pad"><div class="row"><h2>关联项目</h2><div class="grow"></div><button class="quiet" onclick={()=>editProject(p)}><Icon name="Plus"/></button></div>
+ <div class="panel pad"><div class="row"><h2>关联项目</h2><div class="grow"></div><button class="quiet" title="添加关联项目" onclick={()=>editProject(p)}><Icon name="Plus"/></button></div>
  {#each projects.filter(a=>!a.removed&&(p.related.includes(a.id)||a.related.includes(pid))) as a}<button class="quiet line" oncontextmenu={e=>projectMenu(e,a)} onclick={()=>go(a.id)}>{a.name}</button>{:else}<small>暂无关联</small>{/each}</div>
  </div></section>
  {:else if tab===1}
@@ -1042,7 +1043,7 @@
  {:else if ['新建项目','编辑项目'].includes(modal)}
  <label>项目名称<input bind:this={searchBox} placeholder="输入项目名称" bind:value={draft.name}/></label>
  {#if modal==='新建项目'}
- <div class="row">{#each types as t,i}<button class="grow" class:active={draft.type===i} onclick={()=>template(i)}>{t}</button>{/each}</div>
+ <div class="row templates" role="group" aria-label="项目类型">{#each types as t,i}<button class="grow" aria-pressed={draft.type===i} class:active={draft.type===i} onclick={()=>template(i)}>{t}</button>{/each}</div>
  {#if projects.length}<select onchange={e=>{if(e.target.value)copyStructure(project(e.target.value))}}><option value="">从已有项目复制字段与分组…</option>{#each projects as a}<option value={a.id}>{a.name}</option>{/each}</select>{/if}
  {/if}
  <div class="row"><label class="grow">分类<select bind:value={draft.cat}>{#each cats as c}<option value={c.id}>{'　'.repeat(c.level)+c.name}</option>{/each}</select></label>
@@ -1058,7 +1059,7 @@
  {#if ['单选','多选'].includes(field.type)}
  <input class="grow" placeholder="选项用逗号分隔" bind:value={field.options}/>
  {:else}<input class="grow" type={field.type==='日期'?'date':field.type==='数字'?'number':'text'} bind:value={field.value}/>{/if}
- <button class="quiet" onclick={()=>draft.fields=draft.fields.filter((_,j)=>i!==j)}><Icon name="X"/></button></div>
+ <button class="quiet" title={'移除字段 · '+(field.name||i+1)} onclick={()=>draft.fields=draft.fields.filter((_,j)=>i!==j)}><Icon name="X"/></button></div>
  {#if field.type==='单选'}<select bind:value={field.value}><option value="">未选择</option>{#each split(field.options) as opt}<option>{opt}</option>{/each}</select>
  {:else if field.type==='多选'}<div class="row">{#each split(field.options) as opt}<label><input type="checkbox" bind:group={field.value} value={opt}/>{opt}</label>{/each}</div>{/if}
  {/each}
@@ -1126,7 +1127,7 @@
  {@const a=file(it.id)}
  <div class="row"><FileIcon name={a?.name}/><span class="grow ellipsis" title={a?.p}>{a?.alias||a?.name}{it.ver?' · 历史版本':''}</span>{#if !available(a,it.ver)}<small class="warn">找不到原件</small>{/if}
  <select bind:value={it.role}>{#each roles as r}<option>{r}</option>{/each}</select><input style="width:150px" placeholder="定位备注，如第 12 页" bind:value={it.locator}/>
- <button class="quiet" onclick={()=>{eventItems=eventItems.filter(x=>x.id!==it.id);batchPage=Math.min(batchPage,Math.max(0,Math.ceil(eventItems.length/batchSize)-1))}}><Icon name="X"/></button></div>
+ <button class="quiet" title="从事件中移除资料" onclick={()=>{eventItems=eventItems.filter(x=>x.id!==it.id);batchPage=Math.min(batchPage,Math.max(0,Math.ceil(eventItems.length/batchSize)-1))}}><Icon name="X"/></button></div>
  {/each}
  <small>{eventMode?'保存事件会关联文件。要保留文件内容，可在历程中保存快照。':'预计 '+size(eventItems.reduce((n,i)=>n+(file(i.id)?.size||0),0))+'　·　磁盘可用 '+size(free)}</small>
  <footer><button onclick={close}>取消</button><button class="primary" disabled={!form.title.trim()||!eventMode&&(!eventItems.length||eventItems.some(it=>!available(file(it.id),it.ver)))||busy} onclick={eventMode?commitEvent:commitSnap}>{eventMode?'保存事件':'保存并校验'}</button></footer>
@@ -1197,7 +1198,7 @@
  <small>将引用 {draft.event?'事件「'+draft.event.title+'」':draft.ids.length+' 份资料'}，已有节点会直接定位。原件保留在原位置。</small>
  <footer><button onclick={close}>取消</button><button class="primary" disabled={!draft.boardId&&!draft.name.trim()} onclick={addToBoard}>加入并查看</button></footer>
  {:else if modal==='设置'}
- <div class="switch settingsTabs" style:--segment={[0,3,1,2].indexOf(settingTab)}>
+ <div class="switch settingsTabs" use:slide role="group" aria-label="设置页面" style:--segment={[0,3,1,2].indexOf(settingTab)}>
  {#each [[0,'常规','Settings2'],[3,'资料库','Database'],[1,'AI 与 MCP','Bot'],[2,'软件更新','RefreshCw']] as [i,t,icon]}
  <button class:active={settingTab===i} aria-pressed={settingTab===i} onclick={()=>settingTab=i}><Icon name={icon} size={16}/>{t}</button>
  {/each}
@@ -1271,7 +1272,7 @@
  <span class="path grow" title="双击在资料页查看" ondblclick={()=>openLinkedRoot(r)}>{r.p}</span>
  {:else}<span class="path grow">{r.p}</span>{/if}
  {#if draft.roots.some((a,j)=>j!==i&&r.p.toLowerCase().startsWith(a.p.toLowerCase()+'\\'))}<small>重叠，自动去重</small>{/if}
- {#if !p?.roots.some(a=>a.id===r.id)||modal==='新建项目'}<button class="quiet" onclick={()=>{draft.roots=draft.roots.filter(a=>a!==r);estimate=null}}><Icon name="X"/></button>{:else}<button onclick={()=>relocate(r,r.folder?null:files.find(x=>x.pid===pid&&x.root===r.id))}>重新定位</button><button onclick={()=>detachRoot(r)}><Icon name="Link2Off" size={15}/>解除关联</button>{/if}</div>{/each}
+ {#if !p?.roots.some(a=>a.id===r.id)||modal==='新建项目'}<button class="quiet" title="从待关联列表移除" onclick={()=>{draft.roots=draft.roots.filter(a=>a!==r);estimate=null}}><Icon name="X"/></button>{:else}<button onclick={()=>relocate(r,r.folder?null:files.find(x=>x.pid===pid&&x.root===r.id))}>重新定位</button><button onclick={()=>detachRoot(r)}><Icon name="Link2Off" size={15}/>解除关联</button>{/if}</div>{/each}
  {#if modal==='关联目录与文件'&&files.some(a=>a.pid===pid&&a.hidden===1)}
  <details><summary>恢复已移除的引用</summary>{#each files.filter(a=>a.pid===pid&&a.hidden===1) as a}<div class="row"><span class="ellipsis grow" title={a.p}>{a.rel}</span><button onclick={()=>info([a.id],{hidden:0})}>恢复</button></div>{/each}</details>
  {/if}

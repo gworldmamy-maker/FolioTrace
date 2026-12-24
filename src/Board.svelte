@@ -1,4 +1,5 @@
 <script>
+ import {slide} from './slide.mjs'
  import {available,missingOriginal} from './availability.mjs'
  import {copyNodes,pasteNodes,canPasteNodes,copiedFlowIds} from './boardClipboard.mjs'
  import {boardScreenshot} from './boardScreenshot.mjs'
@@ -969,25 +970,35 @@
 <div class="work">
 <div class="row bar">
  <select aria-label="切换画布" value={index} onchange={e=>choose(+e.target.value)} oncontextmenu={e=>boardMenu(e)}>{#each p.boards as x,i}<option value={i}>{x.name}</option>{/each}</select>
+ <div class="toolSet" role="group" aria-label="画布管理">
  <button title="新建专题图" onclick={addBoard}><Icon name="Plus"/></button>
  <button title="画布菜单" aria-label="画布菜单" onclick={e=>boardMenu(e)} oncontextmenu={e=>boardMenu(e)}><Icon name="MoreHorizontal"/></button>
- <button title="资料或大纲" onclick={()=>{drawer=!drawer;tick().then(fit)}}><Icon name="PanelLeft"/>{#if !drawer}资料{/if}</button>
+ <button title="资料或大纲" aria-expanded={drawer} onclick={()=>{drawer=!drawer;tick().then(fit)}}><Icon name="PanelLeft"/>{#if !drawer}资料{/if}</button>
+ </div>
  <input placeholder="定位节点" bind:value={find} onkeydown={e=>{if(!e.isComposing&&e.key==='Enter'){let n=nodes.find(n=>match(find,labels.get(n.id),sourceLabel(n,byId,eventById,sources)));if(n)focus(n);else notify('没有匹配的节点')}}}/>
  <div class="grow"></div>
+ <div class="toolSet" role="group" aria-label="插入节点">
  <button class="topic" onclick={()=>topic()}>子主题</button>
  <button title="添加步骤" onclick={()=>addShape('step')}><RectangleHorizontal size={17}/><span>步骤</span></button>
  <button title="添加判断" onclick={()=>addShape('decision')}><Diamond size={16}/><span>判断</span></button>
- <button title="显示或隐藏关系" class:active={lines} onclick={()=>lines=!lines}><Icon name="GitBranch"/></button>
+ </div>
+ <div class="toolSet" role="group" aria-label="关系与排版">
+ <button aria-pressed={!!lines} title="显示或隐藏关系" class:active={lines} onclick={()=>lines=!lines}><Icon name="GitBranch"/></button>
  <button title="自动排版" onclick={place}><Icon name="Network"/><span>排版</span></button>
+ </div>
+ <div class="toolSet" role="group" aria-label="编辑历史">
  <button title="撤销" aria-keyshortcuts="Control+Z" disabled={!undo.length} onclick={()=>revert()}><Icon name="Undo2"/></button>
  <button title="重做" aria-keyshortcuts="Control+Y" disabled={!redo.length} onclick={()=>revert(true)}><Icon name="Redo2"/></button>
+ </div>
+ <div class="toolSet zoomSet" role="group" aria-label="画布缩放">
  <button title="缩小" onclick={()=>{glide();zoom(.83)}}><Icon name="ZoomOut"/></button>
  <small>{Math.round(scale*100)}%</small><button title="放大" onclick={()=>{glide();zoom(1.2)}}><Icon name="ZoomIn"/></button><button title="适应窗口" onclick={()=>{glide();fit()}}><Icon name="Maximize2"/></button>
+ </div>
 </div>
 <div class="area" bind:clientWidth={areaWidth}>
 {#if drawer}
 <div class="shelf" style:width={pane+'px'} class:library={!outline&&!relationView} onclickcapture={captureClick}>
- <div class="switch"><button class:active={!outline&&!relationView} onclick={()=>{outline=false;relationView=false}}>资料</button><button class:active={relationView} onclick={()=>{outline=false;relationView=true}}>关系</button><button class:active={outline} onclick={()=>{outline=true;relationView=false}}>大纲</button></div>
+ <div class="switch shelfSwitch" role="group" aria-label="画布侧栏" use:slide style:--segment={outline?2:relationView?1:0}><button aria-pressed={!outline&&!relationView} class:active={!outline&&!relationView} onclick={()=>{outline=false;relationView=false}}>资料</button><button aria-pressed={!!relationView} class:active={relationView} onclick={()=>{outline=false;relationView=true}}>关系</button><button aria-pressed={!!outline} class:active={outline} onclick={()=>{outline=true;relationView=false}}>大纲</button></div>
  {#if outline}
  {#each tree(root,nodes) as x}
  {@const issue=status(x.n,byId,eventById,sources,catalogue.folders)}

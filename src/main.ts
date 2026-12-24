@@ -4,4 +4,5 @@ import App from './App.svelte'
 import './style.css'
 import './finish.css'
 import './materials.css'
+import './controls.css'
 mount(App,{target:document.getElementById('app')!})

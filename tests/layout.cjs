@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path')
 const {Catalog}=require('../desktop/catalog.cjs')
 const {zipSync,strToU8}=require('fflate')
-module.exports=async({start,stop,sleep,out})=>{
+module.exports=async({start,stop,sleep,out,controls})=>{
  const root=fs.mkdtempSync(path.resolve('tests/layout-')),db=path.join(root,'db'),src=path.join(root,'报告')
  fs.mkdirSync(src)
  const lib=new Catalog(db)
@@ -20,6 +20,7 @@ module.exports=async({start,stop,sleep,out})=>{
  lib.data.recent=[{pid:p.id,id:lib.list()[0].id,time:Date.now()}];lib.save(lib.data);lib.close()
  const page=await start(db),dialog=page.locator('.dialog')
  page.setDefaultTimeout(8000)
+ if(controls)return require('./controls.cjs')(page,dialog,out,sleep)
  const tab=name=>dialog.locator('.settingsTabs').getByText(name,{exact:true}).click()
  const frame=()=>dialog.boundingBox()
  const shot=async(name,target=dialog)=>{await sleep(320);await target.screenshot({path:out+'172-'+name+'.png'})}

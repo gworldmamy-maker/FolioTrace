@@ -492,7 +492,7 @@
  <div class="row tools"><button class="quiet dirPanel" title={hideTree?'显示目录栏':'隐藏目录栏'} aria-expanded={!hideTree} onclick={()=>hideTree=!hideTree}><Icon name="PanelLeft"/></button>
  <input class="grow" placeholder="筛选文件名或备注" bind:value={q}/>
  <button title="重新扫描" onclick={scan}><Icon name="RefreshCw"/></button>
- <button title="切换视图" onclick={()=>{grid=!grid;if(selected&&!grid)reveal(selected)}}><Icon name={grid?'List':'LayoutGrid'}/></button>
+ <button title="切换视图" aria-pressed={!!grid} onclick={()=>{grid=!grid;if(selected&&!grid)reveal(selected)}}><Icon name={grid?'List':'LayoutGrid'}/></button>
  <button onclick={addMenu} title="添加资料" aria-haspopup="menu"><Icon name="Plus"/><span>添加资料</span></button></div>
  <div class="row filters">
  <select bind:value={year}><option value="">所有年份</option>{#each years as y}<option>{y}</option>{/each}</select>
