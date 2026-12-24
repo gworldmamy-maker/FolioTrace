@@ -2,9 +2,15 @@
 
 **把本地文件、项目历程和交付版本放在一起。** FolioTrace 是一款 Windows 桌面应用。关联已有文件夹，就能在原有目录上整理资料、画流程图、记录关键决策，回看某次汇报用过的文件。
 
-[下载 Windows x64 安装版](https://github.com/gworldmamy-maker/FolioTrace/releases/download/v1.8.1/FolioTrace-1.8.1-setup.exe) · [下载免安装版](https://github.com/gworldmamy-maker/FolioTrace/releases/download/v1.8.1/FolioTrace-1.8.1-windows-x64.zip) · [最新发布](https://github.com/gworldmamy-maker/FolioTrace/releases/latest) · [使用指南](docs/使用指南.md) · [接入 AI Agent](docs/Agent接入.md)
+[下载 Windows x64 安装版](https://github.com/gworldmamy-maker/FolioTrace/releases/download/v1.9.0/FolioTrace-1.9.0-setup.exe) · [下载免安装版](https://github.com/gworldmamy-maker/FolioTrace/releases/download/v1.9.0/FolioTrace-1.9.0-windows-x64.zip) · [最新发布](https://github.com/gworldmamy-maker/FolioTrace/releases/latest) · [使用指南](docs/使用指南.md) · [接入 AI Agent](docs/Agent接入.md)
 
 ![项目首页，可按分类展开项目，查看置顶项目、当前阶段与最近进展](docs/images/projects.png)
+
+## 选择界面风格
+
+打开「设置 → 常规」，可以预览经典、液态玻璃和纸感三种风格，搭配明暗模式和十种主题色。
+
+![液态玻璃风格与主题色设置](docs/images/appearance.png)
 
 ## 从一个文件夹开始
 
@@ -20,7 +26,7 @@
 
 ### 把文件连成一张图
 
-可以让 Agent 参考一张已有画布，按研究阶段串起数据、分析和交付成果。同一份文件可以连接多个来源。也可以从目录树拖入文件夹、文件或事件，每次只添加所选节点。用连线标出数据、脚本与成果之间的关系，拖动线条调整弯曲或改接端点。左键框选，中键平移，双击文件节点预览。
+可以让 Agent 参考一张已有画布，按研究阶段串起数据、分析和交付成果。同一份文件可以连接多个来源。也可以从目录树拖入文件夹、文件或事件，每次只添加所选节点。用连线标出数据、脚本与成果之间的关系，拖动线条调整弯曲或改接端点。单独删除节点会保留流程线和分支线，拖入新节点即可接回。左键框选节点和连线，中键平移，双击文件节点预览。
 
 ![项目画布将观测计划、原始数据、分析脚本和成果报告关联到具体文件](docs/images/canvas.png)
 

@@ -1,0 +1,296 @@
+/* Material tokens only affect paint. Keep tool geometry, document content and canvas transforms local. */
+.shell{
+ --face:var(--panel);
+ --field:color-mix(in srgb,var(--panel) 85%,var(--bg));
+ --edge:color-mix(in srgb,var(--ink) 15%,transparent);
+ --rim:#ffffffb3;
+ --shadow:#0a1d3921;
+ --chrome:color-mix(in srgb,var(--panel) 74%,transparent);
+ --sheet:color-mix(in srgb,var(--panel) 97%,transparent);
+ --tile:var(--panel);
+ --sheen:linear-gradient(180deg,#ffffff0f,transparent 50%,#21304d05);
+ --well:color-mix(in srgb,var(--ink) 6%,transparent);
+ --chosen:color-mix(in srgb,var(--panel) 96%,var(--hue));
+ --hover:color-mix(in srgb,var(--accent) 8%,var(--panel));
+ --ring:color-mix(in srgb,var(--accent) 21%,transparent);
+ --radius:10px;
+ --group:12px;
+ --corner:16px;
+ --window:21px;
+ --lift:inset 0 1px 0 var(--rim),0 1px 2px color-mix(in srgb,var(--shadow) 60%,transparent);
+ --elev:var(--lift),0 5px 16px color-mix(in srgb,var(--shadow) 22%,transparent);
+ --button-ink:white;
+ --button-bg:var(--solid);
+ --button-glint:linear-gradient(180deg,#ffffff12,transparent 64%,#00000009);
+ --depth:0 3px 8px color-mix(in srgb,var(--solid) 18%,transparent),inset 0 1px 0 #ffffff45,inset 0 -1px 0 #0002;
+ --spring:cubic-bezier(.22,.86,.3,1.04);
+ background:radial-gradient(ellipse at left top,color-mix(in srgb,var(--hue) 13%,transparent),transparent 38%),var(--bg);
+}
+.shell.dark{
+ --rim:#ffffff0e;
+ --shadow:#02050b70;
+ --face:color-mix(in srgb,var(--ink) 5%,var(--panel));
+ --field:color-mix(in srgb,var(--panel) 76%,var(--bg));
+ --sheen:linear-gradient(#ffffff06,transparent 64%,#00000006);
+ --chosen:color-mix(in srgb,var(--ink) 12%,var(--panel));
+ --button-ink:#101520;
+ --button-bg:var(--light);
+}
+
+/* Static pools of colour under a small number of frosted surfaces. No blur on scrolling cards. */
+.shell.glass{
+ --bg:color-mix(in srgb,var(--hue) 10%,#eef3fa);
+ --rail:color-mix(in srgb,var(--hue) 15%,#f5faff);
+ --pool:color-mix(in srgb,var(--hue) 42%,transparent);
+ --reflection:#94aeff3d;
+ --rim:#ffffffe8;
+ --shadow:color-mix(in srgb,var(--solid) 12%,#15233c19);
+ --face:color-mix(in srgb,var(--panel) 68%,transparent);
+ --field:color-mix(in srgb,var(--panel) 64%,transparent);
+ --chrome:color-mix(in srgb,var(--panel) 43%,transparent);
+ --sheet:color-mix(in srgb,var(--panel) 83%,transparent);
+ --tile:color-mix(in srgb,var(--panel) 76%,transparent);
+ --well:color-mix(in srgb,var(--solid) 9%,transparent);
+ --sheen:linear-gradient(132deg,#ffffff38,transparent 42%,#ffffff0d 74%,#ffffff28);
+ --button-glint:linear-gradient(169deg,#ffffff29,transparent 54%,#0000000d),linear-gradient(12deg,#ffffff0e,transparent 30%);
+ --lift:inset 0 1px 0 var(--rim),inset 0 -1px 1px #ffffff1a,0 2px 4px color-mix(in srgb,var(--shadow) 36%,transparent);
+ --elev:var(--lift),0 9px 25px -10px var(--shadow);
+ --radius:17px;--group:19px;--corner:21px;--window:26px;
+ background:
+  radial-gradient(ellipse 54% 66% at 1% 8%,var(--pool),transparent 97%),
+  radial-gradient(ellipse 53% 46% at 87% 100%,var(--pool),transparent 96%),
+  radial-gradient(ellipse 46% 65% at 87% 2%,var(--reflection),transparent 92%),
+  linear-gradient(120deg,var(--bg),var(--rail));
+}
+.shell.glass.dark{
+ --bg:color-mix(in srgb,var(--solid) 12%,#0e141f);
+ --rail:color-mix(in srgb,var(--solid) 14%,#151c28);
+ --panel:#212833;
+ --pool:color-mix(in srgb,var(--solid) 37%,transparent);
+ --reflection:#8072d12b;
+ --rim:#ffffff27;
+ --shadow:#050a1980;
+ --face:#ffffff0e;
+ --field:#0c162851;
+ --tile:#202938c9;
+ --sheet:#1c2330e8;
+ --well:#0810244a;
+ --sheen:linear-gradient(132deg,#ffffff0e,transparent 45%,#ffffff06);
+}
+.shell.glass:not(.opaque) :is(header,.projectHead,.rail){
+ background:var(--sheen),var(--chrome);
+ box-shadow:inset 0 1px var(--rim);
+ backdrop-filter:blur(19px) saturate(130%);
+}
+.shell.glass.expanded:not(.opaque) .rail{background:var(--sheet);box-shadow:0 8px 25px var(--shadow)}
+.shell.glass :is(.project:not(.list),.panel,.dialog,.preview){border-color:var(--rim)}
+.shell.glass .overlay{background:#16233d26;backdrop-filter:blur(14px) saturate(125%)}
+.shell.glass .dialog:not(.preferences,.fileViewer,.looks) .body footer{
+ background:var(--sheet);
+ backdrop-filter:blur(12px);
+ border-radius:0 0 var(--radius) var(--radius);
+}
+.shell.glass .summary .stage{border-radius:12px}
+.shell.glass .folders,.shell.glass .inspector,.shell.glass .shelf{background:color-mix(in srgb,var(--rail) 74%,var(--panel))}
+
+/* A matte, warm page with fine edges instead of glossy highlights. */
+.shell.paper{
+ --bg:#f3efe7;--panel:#fffcf5;--rail:#ebe5d9;--ink:#302b26;--muted:#696055;--rule:#dbd3c4;
+ --line:color-mix(in srgb,var(--ink) 13%,transparent);
+ --edge:color-mix(in srgb,var(--ink) 21%,transparent);
+ --sel:color-mix(in srgb,var(--accent) 11%,var(--panel));
+ --shadow:#46321826;
+ --rim:var(--line);
+ --face:var(--panel);
+ --field:color-mix(in srgb,var(--panel) 65%,var(--bg));
+ --sheet:var(--panel);--glass:var(--panel);--chrome:var(--panel);
+ --sheen:none;--button-glint:none;
+ --lift:0 1px 0 var(--line);
+ --depth:0 1px 0 var(--edge);
+ --elev:var(--lift),0 3px 7px -4px var(--shadow);
+ --radius:6px;--group:8px;--corner:10px;--window:14px;
+ background:linear-gradient(104deg,color-mix(in srgb,var(--rail) 67%,var(--bg)),var(--bg) 43%);
+}
+.shell.paper.dark{
+ --bg:#1e1c19;--panel:#2c2924;--rail:#25221d;--ink:#f6efe0;--muted:#c7bcaa;--rule:#464038;
+ --face:#36322c;--shadow:#110d0870;--rim:#ffffff12;
+}
+.shell.paper .rail{background:var(--rail)}
+.shell.paper :is(.dialog,.overlay,.popover,.floating,.busy,.rail,.cardGlyph){backdrop-filter:none}
+.shell.paper .overlay{background:#281e1440}
+.shell.paper.dark .overlay{background:#09060180}
+.shell.paper .project:not(.list),.shell.paper .page .panel{box-shadow:inset 0 -2px var(--field),var(--elev)}
+.shell.paper :is(.cardGlyph,.summary .stage,.section-title small){border-radius:var(--radius)}
+
+/* Navigation, project cards and secondary windows. */
+.shell :is(header,.projectHead,.bar){background:var(--chrome);border-color:var(--line)}
+.shell .rail>button{border-radius:var(--radius)}
+.shell .rail>button.active{
+ background:var(--chosen)!important;
+ box-shadow:inset 0 0 0 1px var(--line),var(--lift);
+}
+.shell .rail>button:not(.active):hover{background:color-mix(in srgb,var(--panel) 56%,transparent)!important}
+.shell .project:not(.list),.shell .panel,.shell .preview{
+ background:var(--sheen),var(--tile);
+ border-radius:var(--corner);
+ box-shadow:var(--elev);
+}
+.shell .project.list{background:transparent}
+.shell .project.list:hover,.shell .recent:hover,.shell .fileline:hover:not(.active){background:var(--hover)}
+.shell .project:hover:not(.list){
+ transform:translateY(-2px);
+ box-shadow:var(--lift),0 11px 22px -9px var(--shadow);
+ border-color:color-mix(in srgb,var(--accent) 39%,var(--line));
+}
+.shell .project:not(.list):active{transform:scale(.993)}
+.shell .summary .stage{background:var(--sel);color:var(--accent)}
+.shell .dialog{
+ background:var(--sheen),var(--sheet);
+ border-radius:var(--window);
+ box-shadow:inset 0 1px 0 var(--rim),0 20px 65px var(--shadow),0 4px 14px var(--shadow);
+}
+.shell :is(.commandMenu,.busy,.toast,.floating){border-radius:var(--corner);box-shadow:var(--lift),0 10px 30px var(--shadow)}
+.shell .commandMenu button{border-radius:var(--radius)}
+.shell .commandMenu button:hover:not(:disabled){background:var(--sel)}
+.shell .preferences :is(.libraryCard,.controlCard){border-radius:var(--corner)}
+
+/* Shared actions. Target ordinary controls, not window controls, swatches or canvas handles. */
+.shell :is(.dialog,.page,.projectHead,.tools,.bar,.batch,.inspector,.agentPanel)
+ button:not(.quiet,.primary,.active,.panel,.line,.purgeConfirm,.toBoard,.pick,.scopeChip,
+ .switch button,.tabs button,.appearance button,.folderColors button,.swatches button,.mode button,.materials button){
+ background:var(--sheen),var(--face);
+ border-radius:var(--radius);
+ border-color:var(--edge);
+ box-shadow:var(--lift);
+ &:hover:enabled{
+  background-color:var(--hover);
+  border-color:color-mix(in srgb,var(--accent) 36%,var(--edge));
+ }
+ &:active:enabled{box-shadow:inset 0 1px 3px var(--shadow)}
+}
+.shell button.primary:not(.purgeConfirm){
+ color:var(--button-ink);
+ background:var(--button-glint),var(--button-bg);
+ border-radius:var(--radius);
+ box-shadow:var(--depth);
+}
+.shell button.primary:not(.purgeConfirm):hover:enabled{
+ background-color:color-mix(in srgb,var(--button-bg) 92%,var(--ink));
+ box-shadow:var(--depth),0 4px 11px -4px var(--ring);
+}
+.shell button.primary:not(.purgeConfirm):active:enabled{box-shadow:inset 0 2px 4px #0002}
+.shell :is(.switch,.tabs){
+ border-radius:var(--group);
+ background:var(--well);
+ box-shadow:inset 0 1px 2px color-mix(in srgb,var(--shadow) 40%,transparent);
+}
+.shell :is(.switch,.tabs)>button,.shell .tabIndicator{border-radius:calc(var(--group) - 3px)}
+.shell .switch>button.active,.shell .tabIndicator{
+ background:var(--sheen),var(--chosen)!important;
+ box-shadow:inset 0 0 0 1px var(--line),var(--lift);
+}
+.shell :is(.switch,.tabs)>button:not(.active,.current):hover:enabled{
+ background-color:color-mix(in srgb,var(--panel) 42%,transparent);
+ color:var(--ink);
+}
+.shell :is(.switch,.tabs)>button:focus:not(:focus-visible){outline:none}
+.shell :is(.switch,.tabs)>button:focus-visible{outline:2px solid var(--accent);outline-offset:-1px}
+.shell :is(.settingsTabs,.appearance .mode){
+ position:relative;isolation:isolate;--gap:2px;--count:4;
+}
+.shell .appearance .mode{--gap:3px;--count:3;border-radius:var(--group)}
+.shell :is(.settingsTabs,.appearance .mode)::before{
+ content:"";position:absolute;pointer-events:none;inset:3px auto 3px 3px;
+ width:calc((100% - 6px + var(--gap))/var(--count) - var(--gap));
+ transform:translateX(calc(var(--segment) * (100% + var(--gap))));
+ background:var(--sheen),var(--chosen);
+ border-radius:calc(var(--group) - 3px);
+ box-shadow:inset 0 0 0 1px var(--line),var(--lift);
+ transition:transform .26s var(--spring);
+}
+.shell :is(.settingsTabs,.appearance .mode)>button{position:relative}
+.shell .settingsTabs.switch>button.active{background:transparent!important;box-shadow:none}
+.shell.glass:not(.opaque) :is(.settingsTabs,.appearance .mode)::before{
+ background:linear-gradient(163deg,var(--rim),transparent 32%),var(--face);
+ box-shadow:inset 0 0 0 1px var(--rim),0 2px 5px var(--shadow);
+}
+.shell.glass:not(.opaque) button.primary:not(.purgeConfirm){
+ background-image:radial-gradient(ellipse 76% 64% at 50% 0%,#ffffff38,transparent),var(--button-glint);
+ box-shadow:inset 0 0 0 1px #fff4,inset 0 -2px 5px #00183d18,var(--depth);
+}
+.shell :is(.page,.settingsPage,.commandMenu,.rail,.inspector,.shelf,.bar,.floating){overscroll-behavior:contain}
+@media(prefers-reduced-motion:no-preference){
+ .shell:not(.reduce) :is(.page,.settingsPage,.rail,.commandMenu){scroll-behavior:smooth}
+}
+
+/* Reuse the native select popup and preserve numeric, date and search affordances. */
+.shell :is(.dialog,.page,.bar,.tools,.filters,.batch,.inspector,.shelf)
+ :is(input:not([type=checkbox],[type=color],[type=range],[type=radio]),select,textarea):not(:where(.spot .body>.row:first-child>input)){
+ background-color:var(--field);
+ border-color:var(--edge);
+ border-radius:var(--radius);
+ caret-color:var(--accent);
+ box-shadow:inset 0 1px 2px color-mix(in srgb,var(--shadow) 38%,transparent);
+ transition:border-color .15s,background-color .15s,box-shadow .18s var(--ease);
+ &:hover:enabled:not(:focus){border-color:color-mix(in srgb,var(--accent) 43%,var(--edge))}
+ &:focus{background-color:var(--panel);box-shadow:0 0 0 3px var(--ring)}
+}
+.shell .dialog .body textarea{border-radius:min(var(--radius),12px)}
+.shell select option{color:var(--ink);background:var(--panel)}
+.shell header .search{border-radius:var(--radius);border-color:var(--line);background:var(--well)}
+.shell ::placeholder{color:var(--muted)}
+.shell ::selection{background:var(--sel);color:var(--ink)}
+.shell :is(input[type=range],input[type=radio],progress){accent-color:var(--accent)}
+.shell input[type=checkbox]:not(.switches input){
+ border-radius:min(5px,calc(var(--radius) / 2));
+ transition:background-color .14s,border-color .14s,box-shadow .14s;
+}
+.shell input[type=checkbox]:not(.switches input):enabled:hover{box-shadow:0 0 0 3px var(--ring);border-color:var(--accent)}
+.shell input[type=checkbox]:not(.switches input):is(:checked,:indeterminate){background:var(--solid);border-color:var(--solid)}
+.shell input[type=checkbox]:not(.switches input):indeterminate:after{
+ content:"";width:7px;height:2px;background:white;border:none;transform:none;
+}
+.shell input[type=checkbox]:not(.switches input):checked:after{animation:checkIn .16s var(--spring)}
+@keyframes checkIn{from{scale:.54;opacity:.3}}
+.shell :is(input,textarea,select):disabled{opacity:.55;cursor:default}
+.shell ::-webkit-scrollbar-thumb{
+ background:color-mix(in srgb,var(--muted) 40%,transparent);
+ border:2px solid transparent;background-clip:padding-box;border-radius:8px;
+}
+.shell ::-webkit-scrollbar-thumb:hover{background-color:color-mix(in srgb,var(--accent) 60%,transparent);border-width:1px}
+.shell ::-webkit-scrollbar-thumb:active{background-color:var(--accent)}
+.shell ::-webkit-scrollbar-corner{background:transparent}
+
+/* Accessibility settings always take precedence over decorative effects. */
+.shell.opaque,.shell.glass.opaque{
+ --tile:var(--panel);--sheet:var(--panel);--field:var(--panel);--face:var(--panel);
+ --glass:var(--panel);--chrome:var(--panel);
+}
+@media(prefers-reduced-transparency:reduce){
+ .shell,.shell.glass,.shell.glass.dark{
+  --tile:var(--panel);--sheet:var(--panel);--field:var(--panel);--face:var(--panel);
+  --glass:var(--panel);--chrome:var(--panel);
+ }
+ .shell .rail,.shell.glass:not(.opaque) .rail{background:var(--rail)}
+ .shell .overlay,.shell.glass .overlay{background:#12182066}
+}
+.shell.reduce :is(button:not(.stagebox button),.project:not(.list)):is(:hover,:active){transform:none!important}
+.shell.reduce ::before,.shell.reduce ::after{transition:none!important;animation:none!important}
+@media(prefers-reduced-motion:reduce){
+ .shell :is(button:not(.stagebox button),.project:not(.list)):is(:hover,:active){transform:none!important}
+ .shell ::before,.shell ::after{transition:none!important;animation:none!important}
+}
+@media(prefers-contrast:more){
+ .shell,.shell.glass,.shell.paper,.shell.glass.dark,.shell.paper.dark{
+  --muted:var(--ink);--line:currentColor;--edge:currentColor;--rim:currentColor;
+ }
+ .shell :is(button,input,select,textarea):focus-visible{outline:2px solid var(--accent)!important}
+}
+@media(forced-colors:active){
+ .shell,.shell *{box-shadow:none!important;backdrop-filter:none!important}
+ .shell :is(button,input,select,textarea):focus-visible{outline:2px solid Highlight!important}
+ .shell :is(.switch,.tabs,.rail)>button:is(.active,.current){outline:1px solid Highlight;outline-offset:-2px}
+ .shell select,.shell input[type=checkbox]:not(.switches input){appearance:auto;background-image:none}
+ .shell input[type=checkbox]:not(.switches input):after{display:none}
+ .shell ::-webkit-scrollbar-thumb{background:ButtonText;background-clip:padding-box}
+}

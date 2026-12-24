@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path')
 const {Catalog}=require('../desktop/catalog.cjs')
 const {zipSync,strToU8}=require('fflate')
-module.exports=async({start,sleep,out})=>{
+module.exports=async({start,stop,sleep,out})=>{
  const root=fs.mkdtempSync(path.resolve('tests/layout-')),db=path.join(root,'db'),src=path.join(root,'报告')
  fs.mkdirSync(src)
  const lib=new Catalog(db)
@@ -40,6 +40,12 @@ module.exports=async({start,sleep,out})=>{
    }
    assert.equal(themes.size,10)
    await dialog.getByTitle('海湾',{exact:true}).click()
+   for(const [name,material] of [['纸感','paper'],['经典','classic'],['液态玻璃','glass']]){
+    await dialog.getByRole('button',{name,exact:true}).click()
+    await shot('material-'+material)
+    assert.deepEqual(await frame(),box)
+    assert.equal(await page.locator('.shell').evaluate(n=>n.classList.contains('glass')?'glass':n.classList.contains('paper')?'paper':'classic'),material)
+   }
   }else await dialog.getByText('深色',{exact:true}).click()
   for(const [name,key] of [['资料库','library'],['AI 与 MCP','agent'],['软件更新','update'],['常规','general']]){
    await tab(name)
@@ -50,7 +56,10 @@ module.exports=async({start,sleep,out})=>{
    if(key==='agent'){await dialog.locator('summary').first().click();assert.deepEqual(await frame(),box)}
   }
   await dialog.getByText('保存设置').click()
-  if(width===1320)await shot('covers',page.locator('.cards').first())
+  if(width===1320){
+   await shot('covers',page.locator('.cards').first())
+   await page.screenshot({path:out+'glass-home.png'})
+  }
   await page.keyboard.press('Control+k')
   await dialog.waitFor();await sleep(340)
   const search=await frame()
@@ -74,4 +83,12 @@ module.exports=async({start,sleep,out})=>{
   await page.getByTitle('全部项目',{exact:true}).click()
   console.log('PASS',width,box,viewer)
  }
+ await sleep(500);await stop()
+ const reopened=await start(db)
+ await reopened.locator('.shell.glass.dark').waitFor()
+ await reopened.keyboard.press('Control+,')
+ await reopened.getByRole('button',{name:'纸感',exact:true}).click()
+ await reopened.keyboard.press('Escape')
+ await reopened.locator('.shell.glass.dark').waitFor()
+ console.log('PASS material preview, persistence and cancel')
 }

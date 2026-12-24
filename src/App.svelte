@@ -862,7 +862,7 @@
   </section>
  </main>
 {:else}
-<div class="shell" class:expanded style={colors(skin,night)} class:dark={night} class:collapsed class:compact={skin.compact} class:reduce={skin.reduce} class:opaque={skin.opaque}>
+<div class="shell" class:expanded style={colors(skin,night)} class:dark={night} class:glass={skin.material==='glass'} class:paper={skin.material==='paper'} class:collapsed class:compact={skin.compact} class:reduce={skin.reduce} class:opaque={skin.opaque}>
 <WindowControls/>
 {#if expanded}<div class="railShade" onclick={()=>expanded=false}></div>{/if}
 <aside class="rail" inert={!!modal||!!busy}>
@@ -1197,7 +1197,7 @@
  <small>将引用 {draft.event?'事件「'+draft.event.title+'」':draft.ids.length+' 份资料'}，已有节点会直接定位。原件保留在原位置。</small>
  <footer><button onclick={close}>取消</button><button class="primary" disabled={!draft.boardId&&!draft.name.trim()} onclick={addToBoard}>加入并查看</button></footer>
  {:else if modal==='设置'}
- <div class="switch settingsTabs">
+ <div class="switch settingsTabs" style:--segment={[0,3,1,2].indexOf(settingTab)}>
  {#each [[0,'常规','Settings2'],[3,'资料库','Database'],[1,'AI 与 MCP','Bot'],[2,'软件更新','RefreshCw']] as [i,t,icon]}
  <button class:active={settingTab===i} aria-pressed={settingTab===i} onclick={()=>settingTab=i}><Icon name={icon} size={16}/>{t}</button>
  {/each}

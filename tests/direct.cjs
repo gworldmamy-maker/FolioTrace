@@ -114,7 +114,7 @@ module.exports=async({start,stop,sleep,out})=>{
  await p.keyboard.press('Control+z')
  assert.deepEqual(await c('board'),savedGraph)
  await p.locator('.node.chosen').last().click({button:'right'})
- await p.locator('.commandMenu').getByText('移除选中节点',{exact:true}).click()
+ await p.locator('.commandMenu').getByText('移除选中项',{exact:true}).click()
  assert.equal((await c('board')).total,1)
  await p.keyboard.press('Control+z')
  assert.deepEqual(await c('board'),savedGraph)

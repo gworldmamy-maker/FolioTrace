@@ -1,6 +1,6 @@
 <script>
  import {available,missingOriginal} from './availability.mjs'
- import {copyNodes,pasteNodes,canPasteNodes} from './boardClipboard.mjs'
+ import {copyNodes,pasteNodes,canPasteNodes,copiedFlowIds} from './boardClipboard.mjs'
  import {boardScreenshot} from './boardScreenshot.mjs'
  import {fitLabel} from './boardText.mjs'
  import StylePanel from './StylePanel.svelte'
@@ -9,7 +9,8 @@
  import {directoryIndex} from './directoryIndex.mjs'
  import FileIcon from './FileIcon.svelte'
  import {board,node,match,base,fmt,uid} from './lib'
- import {removeNodes,flowPaths,layoutFlow,route,bendAt,via} from './boardFlow.mjs'
+ import {linePicker} from './boardSelection.mjs'
+ import {branchColors,isPoint,sameEnd,resolveEnd,reconnectLine,snapLines,removeNodes,flowPaths,layoutFlow,route,bendAt,via,translateFreeEnds} from './boardFlow.mjs'
  import {incoming,hasBranch,setIncoming,branchView,wouldCycle} from './boardBranches.mjs'
  import {Diamond,RectangleHorizontal,MoveRight} from '@lucide/svelte'
  import {onMount,tick} from 'svelte'
@@ -62,11 +63,19 @@
    p.roots.some(r=>!r.folder&&r.id===a.root)&&['Link2Off','解除关联',()=>detachRoot(p.roots.find(r=>r.id===a.root))]
   ])
  }
- export function selection(){return {board_id:b?.id,node_id:selected,node_ids:multi.size?[...multi]:selected&&!edgeId&&!selectedAux?[selected]:[],flow_id:edgeId,zoom:scale}}
+ export function selection(){
+  const chosen=lineSelection()
+  return {board_id:b?.id,node_id:selected,node_ids:multi.size?[...multi]:selected&&!edgeId&&!selectedAux?[selected]:[],
+   flow_id:edgeId,flow_ids:flows.filter(f=>chosen.has(f.id)).map(f=>f.id),zoom:scale}
+ }
  const kinds={start:'开始',step:'步骤',decision:'判断',end:'结束'}
  let seenRequest,mounted=false,relationView=false
  let linkFrom='',targetId='',pointer=null,portDown=null,edgeId='',sizes=new Map()
- let multi=new Set(),marquee=null
+ let multi=new Set(),pickedLines=new Set(),marquee=null
+ $: grouped=multi.size>0||pickedLines.size>0
+ $: groupText=[multi.size&&multi.size+' 个节点',pickedLines.size&&pickedLines.size+' 条线'].filter(Boolean).join(' · ')
+ const lineSelection=()=>pickedLines.size?pickedLines:new Set(edgeId?[edgeId]:selectedAux?[selectedAux]:[])
+ const endName=(id,names)=>names.get(id)||'自由端点'
  let lineDrag=null,selectedAux=''
  let grab=null,ghost=null,frame=0,moveEvent=null,gesture=false,animTimer
  let index=0,selected='',stage,scale=1,ox=0,oy=0,drag,space=false,undo=[],redo=[],query='',find='',outline=false,lines=true,drawer=innerWidth>=1100,amount=80
@@ -88,7 +97,7 @@
  $: reconnect=lineDrag?.end&&lineDrag.moved?lineDrag:null
  $: activeFlow=flows.find(f=>f.id===edgeId)
  $: treeTarget=selectedAux.startsWith('tree:')?branches.find(e=>e.key===selectedAux):null
- $: parallel=new Set(flows.map(f=>pairKey(f.from,f.to)))
+ $: parallel=new Set(flows.filter(f=>!isPoint(f.from)&&!isPoint(f.to)).map(f=>pairKey(f.from,f.to)))
  const pairKey=(a,z)=>a<z?a+':'+z:z+':'+a
 
  let branchMode=false,styling=false
@@ -96,7 +105,15 @@
  function showStyle(){styling=!styling}
  function applyStyle(patch,keepFocus=false){
   stash()
-  if(activeFlow)b.flows=flows.map(f=>f.id===edgeId?{...f,...patch}:f)
+  if(pickedLines.size&&!multi.size){
+   b.flows=flows.map(f=>pickedLines.has(f.id)?{...f,...patch}:f)
+   for(const n of nodes){
+    const sources=incoming(n)
+    if(sources.some(e=>pickedLines.has(e.key)))setIncoming(b,n,sources.map(e=>pickedLines.has(e.key)?{...e,branch:{...e.branch,...patch}}:e))
+   }
+   for(const key of pickedLines)if(key.startsWith('relation:'))b.lineStyles={...b.lineStyles,[key]:{...b.lineStyles?.[key],...patch}}
+   b.nodes=nodes
+  }else if(activeFlow)b.flows=flows.map(f=>f.id===edgeId?{...f,...patch}:f)
   else if(treeTarget){
    const n=treeTarget.n
    setIncoming(b,n,incoming(n).map(e=>e.key===selectedAux?{...e,branch:{...e.branch,...patch}}:e))
@@ -117,28 +134,39 @@
  }
  const dash=(key,fallback='none')=>({solid:'none',dash:'9 5',dot:'1 5',dashdot:'10 4 1 4'})[key]||fallback
  function copySelected(cut=false,duplicate=false){
-  const ids=copyNodes(b,selection().node_ids,p.id,cut)
-  if(!ids.length)return notify(cut?'不能剪切中心节点':'请先选择节点')
-  if(cut)remove()
+  const chosen=lineSelection()
+  const ids=copyNodes(b,selection().node_ids,p.id,cut,chosen,sizes)
+  const copied=copiedFlowIds()
+  if(!ids.length&&!copied.length)return notify(cut?'请选择可剪切的节点或连线':'请选择节点或连线')
+  if(cut){
+   const cutIds=new Set(ids)
+   const internal=nodes.filter(n=>cutIds.has(n.id)).flatMap(n=>incoming(n).filter(e=>cutIds.has(e.from)).map(e=>e.key))
+   remove(new Set([...copied,...internal]))
+  }
   else if(duplicate)return pasteSelected()
-  notify((cut?'已剪切 ':'已复制 ')+ids.length+' 个节点 · Ctrl+V 粘贴')
+  notify((cut?'已剪切 ':'已复制 ')+(ids.length+copied.length)+' 项 · Ctrl+V 粘贴')
   stageFocus()
  }
  function pasteSelected(pos=null){
   if(!canPasteNodes(p.id))return notify('请先在本项目的画布中复制节点')
   stash();clearLink()
-  const ids=pasteNodes(b,p.id,uid,pos)
-  b={...b};selectMany(new Set(ids));commit();stageFocus()
+  const pasted=[],ids=pasteNodes(b,p.id,uid,pos,pasted)
+  const added=new Set(ids)
+  const internal=b.nodes.filter(n=>added.has(n.id)).flatMap(n=>incoming(n).map(e=>e.key))
+  b={...b};selectMany(added,new Set([...pasted,...internal]));commit();stageFocus()
   tick().then(()=>{
    if(!stage)return
-   const added=new Set(ids),picked=b.nodes.filter(n=>added.has(n.id))
-   if(picked.some(n=>ox+n.x*scale<40||ox+n.x*scale>stage.clientWidth-40||oy+n.y*scale<20||oy+n.y*scale>stage.clientHeight-75))fit(picked)
+   const picked=b.nodes.filter(n=>added.has(n.id))
+   const outside=n=>ox+n.x*scale<40||ox+n.x*scale>stage.clientWidth-40||oy+n.y*scale<20||oy+n.y*scale>stage.clientHeight-75
+   const newLines=new Set(pasted)
+   if(paths.some(p=>newLines.has(p.f.id)&&(outside(p.from)||outside(p.to))))fit()
+   else if(picked.some(outside))fit(picked)
   })
  }
  function clipRows(cut=true,pos=null){
-  return [['Copy','复制节点',()=>copySelected(),false,'Ctrl+C'],
-   cut&&['Scissors','剪切节点',()=>copySelected(true),false,'Ctrl+X'],
-   canPasteNodes(p.id)&&['ClipboardPaste','粘贴节点',()=>pasteSelected(pos),false,'Ctrl+V']]
+  return [['Copy','复制',()=>copySelected(),false,'Ctrl+C'],
+   cut&&['Scissors','剪切',()=>copySelected(true),false,'Ctrl+X'],
+   canPasteNodes(p.id)&&['ClipboardPaste','粘贴',()=>pasteSelected(pos),false,'Ctrl+V']]
  }
  function disconnect(key,n=branches.find(e=>e.key===key)?.n){
   if(!n||n===root)return
@@ -233,14 +261,15 @@
  }
  export async function command(q){
   if(drag||lineDrag)throw Error('请先结束当前拖动')
-  if(q.node_ids){
-   if(q.node_ids.some(id=>!visible.some(n=>n.id===id)))throw Error('请选择当前可见节点')
-   clearLink();selectMany(new Set(q.node_ids))
+  if(q.node_ids||q.flow_ids){
+   if(q.flow_ids?.some(id=>!paths.some(path=>path.f.id===id)))throw Error('请选择当前可见流程线')
+   if(q.node_ids?.some(id=>!visible.some(n=>n.id===id)))throw Error('请选择当前可见节点')
+   clearLink();selectMany(new Set(q.node_ids),new Set(q.flow_ids))
   }
   await tick()
   const ids=selection().node_ids
-  if(['copy','cut','duplicate','delete'].includes(q.action)&&!ids.length)throw Error('请先选择节点')
-  if(['cut','delete'].includes(q.action)&&ids.every(id=>id===root.id))throw Error('不能移除中心节点')
+  if(['copy','cut','duplicate','delete'].includes(q.action)&&!ids.length&&!lineSelection().size)throw Error('请先选择节点或连线')
+  if(['cut','delete'].includes(q.action)&&!lineSelection().size&&ids.every(id=>id===root.id))throw Error('不能移除中心节点')
   switch(q.action){
    case 'select_all':selectAll();break
    case 'copy':case 'cut':case 'duplicate':copySelected(q.action==='cut',q.action==='duplicate');break
@@ -256,7 +285,7 @@
   return selection()
  }
  function snapshotBoard(){
-  return structuredClone({nodes:b.nodes,flows:b.flows||[],bends:b.bends||{},lineStyles:b.lineStyles,ids:multi.size?[...multi]:selected?[selected]:[]})
+  return structuredClone({nodes:b.nodes,flows:b.flows||[],bends:b.bends||{},lineStyles:b.lineStyles,ids:selection().node_ids,wires:[...lineSelection()]})
  }
  function stash(){undo=[...undo.slice(-39),snapshotBoard()];redo=[]}
  function stageFocus(){tick().then(()=>stage?.focus({preventScroll:true}))}
@@ -272,7 +301,7 @@
   b.nodes=prev.nodes;b.flows=prev.flows;b.bends=prev.bends
   if(prev.lineStyles)b.lineStyles=prev.lineStyles;else delete b.lineStyles
   const existing=new Set(b.nodes.map(n=>n.id))
-  selectMany(new Set(prev.ids.filter(id=>existing.has(id))))
+  selectMany(new Set(prev.ids.filter(id=>existing.has(id))),new Set(prev.wires))
   commit();stageFocus()
  }
  function choose(i){
@@ -328,7 +357,11 @@
  let x=pos?.x??parent.x+sign*248,y=pos?.y??parent.y
  if(extra.kind&&!pos){x=cur.x+300;y=cur.y}
  while(!pos&&nodes.some(n=>Math.abs(n.x-x)<235&&Math.abs(n.y-y)<(n.kind||extra.kind?105:61)))y+=extra.kind?124:78
- let n=node(label,extra.kind?'':parent.id,{follow:!!(extra.file||extra.event||extra.dir),...extra,x,y});b.nodes=[...nodes,n];selected=n.id;commit();stageFocus()
+ let n=node(label,extra.kind||pos?'':parent.id,{follow:!!(extra.file||extra.event||extra.dir),...extra,x,y});b.nodes=[...nodes,n]
+ if(pos&&snapLines(b,n,sizes,scale,new Set(paths.map(p=>p.f.id)))){
+  b={...b}
+ }else if(pos&&!extra.kind)n.parent=parent.id
+ selected=n.id;commit();stageFocus()
  if(!pos)tick().then(()=>{if(stage&&(ox+x*scale>stage.clientWidth-106||ox+x*scale<106||oy+y*scale>stage.clientHeight-104||oy+y*scale<46))fit()})
  }
  function addShape(kind,pos=null){
@@ -336,7 +369,7 @@
  }
  function clearLink(){
  styling=false;branchMode=false
- multi=new Set()
+ multi=new Set();pickedLines=new Set()
  lineDrag=null;selectedAux='';linkFrom='';pointer=null;portDown=null;targetId='';edgeId=''
  }
  function beginLink(n,e,branch=false){
@@ -359,7 +392,7 @@
  }
  function selectEdge(f,e){
  if(e){e.stopPropagation();e.preventDefault()}
- clearLink();edgeId=f.id;selected=f.from;stageFocus()
+ clearLink();edgeId=f.id;selected='';stageFocus()
  }
  // Keep drag feedback transient. One release makes one undoable change.
  function beginLine(e,line,end='',aux=''){
@@ -367,9 +400,19 @@
  e.preventDefault();e.stopPropagation()
  gesture=false
  const f=line.f
- if(aux){clearLink();selectedAux=aux;stageFocus()}
+ if(!end&&(e.ctrlKey||e.shiftKey||e.metaKey)){
+  const ids=new Set(selection().node_ids),wires=new Set(lineSelection()),id=aux||f.id
+  if(wires.has(id))wires.delete(id);else wires.add(id)
+  clearLink();selectMany(ids,wires);stageFocus();return
+ }
+ if(!end&&f&&isPoint(f.from)&&isPoint(f.to)&&!e.altKey){
+  if(!pickedLines.has(f.id))selectEdge(f)
+  drag={pid:e.pointerId,x:e.clientX,y:e.clientY,mode:'wires',wires:lineSelection(),items:visible.filter(n=>multi.has(n.id)&&!n.lock)}
+  return
+ }
+ if(aux){clearSelection();selectedAux=aux;stageFocus()}
  else selectEdge(f)
- const a=aux?line.a:treeById.get(f.from),z=aux?line.z:treeById.get(f.to)
+ const a=aux?line.a:resolveEnd(f.from,treeById),z=aux?line.z:resolveEnd(f.to,treeById)
  lineDrag={id:aux||f.id,aux,end,f,a,z,x:line.x,y:line.y,sx:e.clientX,sy:e.clientY,pid:e.pointerId}
  }
  function adjustLine(e){
@@ -384,7 +427,7 @@
  const hover=hitNode(e)
  targetId=hover!==fixed.id?hover:''
  const pin=treeById.get(targetId)||{x:(e.clientX-rect.left-ox)/scale,y:(e.clientY-rect.top-oy)/scale}
- lineDrag={...g,moved:true,path:g.end==='from'?route(pin,fixed,sizes):route(fixed,pin,sizes)}
+ lineDrag={...g,moved:true,pin,path:g.end==='from'?route(pin,fixed,sizes):route(fixed,pin,sizes)}
  }else{
  lineDrag={...g,moved:true,bend:bendAt(g.a,g.z,g.x+dx/scale,g.y+dy/scale)}
  }
@@ -409,15 +452,19 @@
  if(!g.moved)return
  if(!g.end)return setBend(g.f,g.aux,g.bend)
  const node=hitNode(e)
- if(!node||node===g.f[g.end])return
- const replacement={...g.f,[g.end]:node,bend:null}
- if(replacement.from===replacement.to)return notify('请选择另一个节点')
- if(flows.some(f=>f.from===replacement.from&&f.to===replacement.to))return notify('这两个节点间已有同向连线')
- stash();b.flows=flows.map(f=>f.id===g.id?replacement:f)
- selected=replacement.from;commit();stageFocus()
+ if(node===g.f[g.end]||!node&&!g.pin)return
+ const rect=stage.getBoundingClientRect()
+ if(!node&&(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom))return
+ const before=snapshotBoard()
+ const error=reconnectLine(b,g.f,g.end,node||dropPosition(e),treeById)
+ if(error)return notify(error)
+ undo=[...undo.slice(-39),before];redo=[]
+ if(!b.flows.some(f=>f.id===g.id))clearSelection()
+ b={...b};commit();stageFocus()
  }
  function auxMenu(e,id){
- clearLink();selectedAux=id
+ if(pickedLines.has(id))return multiMenu(e)
+ clearSelection();selectedAux=id
  menuAt(e,id.startsWith('tree:')?'分支线':'资料关系线',[
  ['Palette','连线样式',showStyle],
  id.startsWith('tree:')&&['Trash2','删除分支线',()=>disconnect(id),true,'Del'],
@@ -429,17 +476,18 @@
  promptBox('编辑连线',f.label,label=>{
  if(!flows.includes(f))return
  stash();b.flows=flows.map(x=>x===f?{...x,label}:x);commit();stageFocus()
- },labels.get(f.from)+' → '+labels.get(f.to)+' · 留空可隐藏文字',true)
+ },endName(f.from,labels)+' → '+endName(f.to,labels)+' · 留空可隐藏文字',true)
  }
  function deleteEdge(f=activeFlow){
  if(!f||!flows.includes(f))return
  stash();b.flows=flows.filter(x=>x!==f);clearLink();commit();stageFocus()
  }
  function reverseEdge(f){
- if(flows.some(x=>x.from===f.to&&x.to===f.from))return notify('反向连线已存在')
- stash();b.flows=flows.map(x=>x===f?{...f,from:f.to,to:f.from}:x);selected=f.to;commit();stageFocus()
+ if(flows.some(x=>x!==f&&sameEnd(x.from,f.to)&&sameEnd(x.to,f.from)))return notify('反向连线已存在')
+ stash();b.flows=flows.map(x=>x===f?{...f,from:f.to,to:f.from}:x);selected='';commit();stageFocus()
  }
  function edgeMenu(e,f){
+ if(pickedLines.has(f.id))return multiMenu(e)
  selectEdge(f)
  menuAt(e,f.label||'流程线',[['Palette','连线样式',showStyle],['Pencil','编辑连线',()=>editEdge(f)],f.bend&&['Undo2','重置弯曲',()=>setBend(f,'',null)],['RefreshCw','反转方向',()=>reverseEdge(f)],['Trash2','删除连线',()=>deleteEdge(f),true]])
  }
@@ -479,26 +527,26 @@
  stash();n.label=s;n.follow=false;b.nodes=nodes;commit();stageFocus()
  },n.file||n.event||n.dir?'只修改当前节点的标题。':'')
  }
- function remove(n=cur){
-  const ids=new Set(multi.size?multi:[n.id])
+ function remove(wires=lineSelection()){
+  const ids=new Set(selection().node_ids)
   const keepCenter=ids.delete(root.id)
-  if(!ids.size)return notify('画布中心节点需要保留')
-  const parent=multi.size?'':n.parent
-  stash();clearLink()
-  removeNodes(b,ids)
-  b={...b};selected=parent||''
+  const deletable=[...wires].filter(id=>!id.startsWith('relation:'))
+  if(!ids.size&&!deletable.length)return notify(keepCenter?'画布中心节点需要保留':'资料关系可在资料详情中移除')
+  stash();clearSelection()
+  removeNodes(b,ids,{sizes,lineIds:new Set(deletable),uid})
+  b={...b}
   commit();stageFocus()
-  notify('已移除 '+ids.size+' 个节点'+(keepCenter?'，保留中心节点':'')+' · Ctrl+Z 撤销')
+  notify('已移除 '+(ids.size+deletable.length)+' 项'+(keepCenter?'，保留中心节点':'')+' · Ctrl+Z 撤销')
  }
  function selectAll(){
-  clearLink();selectMany(new Set(visible.map(n=>n.id)));stageFocus()
+  clearLink();selectMany(new Set(visible.map(n=>n.id)),new Set([...paths.map(path=>path.f.id),...branches.map(e=>e.key)]));stageFocus()
  }
  function multiMenu(e,pos=null){
-  menuAt(e,'已选 '+multi.size+' 个节点',[
-   ['Palette','节点样式',showStyle],...clipRows(true,pos),
-   ['MousePointer2','全选可见节点',selectAll,false,'Ctrl+A'],
+  menuAt(e,'已选 '+groupText,[
+   ['Palette',multi.size?'节点样式':'连线样式',showStyle],...clipRows(true,pos),
+   ['MousePointer2','全选节点和连线',selectAll,false,'Ctrl+A'],
    ['X','取消选择',()=>{clearSelection();stageFocus()},false,'Esc'],null,
-   ['Trash2','移除选中节点',()=>remove(),true,'Del']])
+   ['Trash2',pickedLines.size?'移除选中项':'移除选中节点',()=>remove(),true,'Del']])
  }
  function toggle(n,k){clearLink();stash();n[k]=!n[k];b.nodes=nodes;commit();stageFocus()}
  function place(){
@@ -537,15 +585,29 @@
  for(const {n,key,parent} of branches){
   if(bends[key]&&included.has(n)&&included.has(parent)){const c=via(parent,n,bends[key]);xs.push(c.x);ys.push(c.y)}
  }
- if(items===visible)for(let path of paths){xs.push(path.x);ys.push(path.y)}
+ if(items===visible)for(let path of paths){xs.push(path.x,path.from.x,path.to.x);ys.push(path.y,path.from.y,path.to.y)}
  let l=Math.min(...xs),r=Math.max(...xs),t=Math.min(...ys),d=Math.max(...ys)
  scale=Math.max(.01,Math.min(1.12,(stage.clientWidth-36)/(r-l+256),(stage.clientHeight-90)/(d-t+102)))
  ox=stage.clientWidth/2-(l+r)*scale/2;oy=(stage.clientHeight-50)/2-(t+d)*scale/2
  }
  function zoom(f,x=stage.clientWidth/2,y=stage.clientHeight/2){let k=Math.max(.06,Math.min(scale*f,2.3));ox=x-(x-ox)*k/scale;oy=y-(y-oy)*k/scale;scale=k}
- function selectMany(ids){
+ function wheelZoom(e){
+  if(e.target.closest('.floating'))return
+  e.preventDefault()
+  if(lineDrag||drag||!e.deltaY)return
+  gesture=false
+  const r=stage.getBoundingClientRect()
+  const delta=e.deltaY*(e.deltaMode===1?32:e.deltaMode===2?stage.clientHeight:1)
+  zoom(Math.exp(-Math.max(-180,Math.min(180,delta))*.001),e.clientX-r.left,e.clientY-r.top)
+ }
+ function selectMany(ids,wires=new Set()){
   selected=ids.values().next().value||''
-  multi=ids.size>1?ids:new Set()
+  const group=ids.size+wires.size>1
+  multi=group?ids:new Set()
+  pickedLines=group?wires:new Set()
+  const key=!group&&wires.size?wires.values().next().value:''
+  selectedAux=key.startsWith('tree:')||key.startsWith('relation:')?key:''
+  edgeId=selectedAux?'':key
  }
  function clearSelection(){clearLink();selected=''}
  function startResize(e,n,corner){
@@ -606,22 +668,24 @@
   }
   if(n&&linkFrom){finishLink(n.id);return}
   const prior=multi.size?multi:new Set(selected&&!edgeId&&!selectedAux&&!linkFrom?[selected]:[])
+  const priorWires=lineSelection()
   const extend=e.shiftKey||e.ctrlKey||e.metaKey
   clearLink()
   if(!n){
    e.preventDefault()
    const base=extend?prior:new Set()
-   selectMany(base)
-   drag={...start,mode:'box',prior,base,rect:stage.getBoundingClientRect()}
+   const baseWires=extend?priorWires:new Set()
+   selectMany(base,baseWires)
+   drag={...start,mode:'box',prior,base,priorWires,baseWires,rect:stage.getBoundingClientRect()}
    return
   }
   if(extend){
    const ids=new Set(prior)
    if(ids.has(n.id))ids.delete(n.id);else ids.add(n.id)
-   selectMany(ids)
+   selectMany(ids,priorWires)
    return
   }
-  selectMany(prior.has(n.id)?prior:new Set([n.id]))
+  selectMany(prior.has(n.id)?prior:new Set([n.id]),prior.has(n.id)?priorWires:new Set())
   selected=n.id
   if(n.lock)return
   drag={...start,n,mode:'nodes',items:multi.size?visible.filter(v=>multi.has(v.id)&&!v.lock):[n]}
@@ -639,11 +703,14 @@
    const cx=ox+n.x*scale,cy=oy+n.y*scale,rx=size.w*scale/2,ry=size.h*scale/2
    if(cx+rx>=left&&cx-rx<=left+w&&cy+ry>=top&&cy-ry<=top+h)ids.add(n.id)
   }
-  selectMany(ids)
+  const wires=new Set(drag.baseWires)
+  drag.pick??=linePicker(stage,scale)
+  drag.pick((left-ox)/scale,(top-oy)/scale,(left+w-ox)/scale,(top+h-oy)/scale,wires)
+  selectMany(ids,wires)
  }
  function cancelBox(){
   if(drag?.mode!=='box')return
-  selectMany(drag.prior)
+  selectMany(drag.prior,drag.priorWires)
   marquee=null;drag=null
  }
  function pickup(e,item){
@@ -681,13 +748,18 @@
  let dx=e.clientX-drag.x,dy=e.clientY-drag.y
  if(!drag.moved){
  if(Math.hypot(dx,dy)<3)return
- if(drag.n)stash()
+ if(drag.n||drag.wires)stash()
  drag.moved=true
  if(e.isTrusted&&e.buttons&&stage.isConnected&&!stage.hasPointerCapture(e.pointerId))stage.setPointerCapture(e.pointerId)
  }
  if(drag.mode==='box')return boxSelect(e)
  drag.x=e.clientX;drag.y=e.clientY
- if(drag.n){for(const n of drag.items){n.x+=dx/scale;n.y+=dy/scale}b.nodes=nodes}
+ if(drag.n||drag.wires){
+  for(const n of drag.items){n.x+=dx/scale;n.y+=dy/scale}
+  b.nodes=nodes
+  const moving=drag.wires||pickedLines
+  if(moving.size)b.flows=translateFreeEnds(b.flows||[],moving,dx/scale,dy/scale)
+ }
 
  }
  function hitNode(e){
@@ -706,7 +778,13 @@
  }
  if(drag?.mode==='resize')return endResize(e)
  if(lineDrag)return endLine(e)
- if(portDown&&e&&Math.hypot(e.clientX-portDown.x,e.clientY-portDown.y)>4)finishLink(hitNode(e))
+ if(portDown&&e&&Math.hypot(e.clientX-portDown.x,e.clientY-portDown.y)>4){
+  const hit=hitNode(e),r=stage.getBoundingClientRect()
+  if(!hit&&!branchMode&&!e.target.closest?.('[data-node]')&&e.clientX>r.left&&e.clientX<r.right&&e.clientY>r.top&&e.clientY<r.bottom){
+   const f={id:uid(),from:linkFrom,to:dropPosition(e),label:''}
+   stash();b.flows=[...flows,f];selectEdge(f);commit()
+  }else finishLink(hit)
+ }
  portDown=null
  if(grab&&e)applyMove(e)
  if(skipClick)setTimeout(()=>skipClick=false,0)
@@ -724,7 +802,11 @@
  }
  grab=null;ghost=null
  if(drag&&e&&(drag.x!==e.clientX||drag.y!==e.clientY))applyMove(e)
- if(drag?.n&&drag.moved)commit()
+ if(drag?.wires&&drag.moved)commit()
+ else if(drag?.n&&drag.moved){
+  if(!grouped&&snapLines(b,drag.n,sizes,scale,new Set(paths.map(p=>p.f.id))))b={...b}
+  commit()
+ }
  else if(drag?.n)selectMany(new Set([drag.n.id]))
  marquee=null;drag=null
  }
@@ -768,12 +850,13 @@
   }
   return
  }
+ if(grouped&&['Delete','Backspace'].includes(e.key)){e.preventDefault();if(!e.repeat)remove();return}
  if(e.key==='Backspace'){e.preventDefault();if(!e.repeat){if(activeFlow)deleteEdge();else if(selected)remove()}return}
  if(activeFlow&&['Delete','F2','Enter'].includes(e.key)){
  e.preventDefault();if(!e.repeat)e.key==='Delete'?deleteEdge():editEdge();return
  }
  if(e.code==='Space'){e.preventDefault();space=true;return}
- if(multi.size){if(e.key==='Delete'){e.preventDefault();if(!e.repeat)remove()}return}
+ if(grouped)return
  if(!selected&&['Delete','F2'].includes(e.key))return
  if(['Tab','Enter','F2','Delete'].includes(e.key)){e.preventDefault();if(e.repeat)return;if(e.key==='F2')rename();else if(e.key==='Delete')remove();else topic(e.key==='Enter')}
  }
@@ -820,12 +903,12 @@
  actions.push(null,...clipRows(n!==root))
   const sources=incoming(n)
   for(const edge of sources)actions.push(['Link2Off',sources.length>1?'断开来自「'+labels.get(edge.from)+'」的分支':'断开父分支',()=>disconnect(edge.key,n)])
- if(n!==root)actions.push(null,['Trash2','移除节点',()=>remove(n),true])
+ if(n!==root)actions.push(null,['Trash2','移除节点',()=>remove(),true])
  menuAt(e,labels.get(n.id),actions)
  }
  function boardMenu(e,background=false){
- if(multi.size&&background)return multiMenu(e,dropPosition(e))
- if(!multi.size)clearLink()
+ if(grouped&&background)return multiMenu(e,dropPosition(e))
+ if(!grouped)clearLink()
  const actions=[]
  if(background){
  const r=stage.getBoundingClientRect()
@@ -839,8 +922,8 @@
  actions.push(['Network','自动排版',place],['Maximize2','适应窗口',()=>{glide();fit()}],
  [lines?'EyeOff':'Eye',lines?'隐藏关系线':'显示关系线',()=>lines=!lines],
  ['List',drawer&&outline?'显示资料':'显示大纲',()=>{outline=!(drawer&&outline);relationView=false;drawer=true}])
- actions.push(['MousePointer2','全选可见节点',selectAll,false,'Ctrl+A'])
- if(multi.size)actions.push(['Trash2','移除选中节点',()=>remove(),true,'Del'])
+ actions.push(['MousePointer2','全选节点和连线',selectAll,false,'Ctrl+A'])
+ if(grouped)actions.push(['Trash2','移除选中项',()=>remove(),true,'Del'])
  if(undo.length)actions.push(['Undo2','撤销',()=>revert(),false,'Ctrl+Z'])
  if(redo.length)actions.push(['Redo2','重做',()=>revert(true),false,'Ctrl+Y'])
  actions.push(null,['Plus','新建专题图',addBoard])
@@ -946,7 +1029,7 @@
  onpointermove={e=>{if(resize?.id===e.pointerId)preferred=Math.max(200,Math.min(maxPane,resize.w+e.clientX-resize.x))}}
  onlostpointercapture={()=>resize=null} onpointerup={()=>resize=null} ondblclick={()=>preferred=0}><Icon name="GripVertical" size={13}/></div>
 {/if}
-<div class="stagebox" class:receiving={ghost?.over} class:panning={drag?.mode==='pan'} class:hand={space} class:linking={!!linkFrom||!!reconnect} class:editing={!!activeFlow} class:bending={!!lineDrag?.bend} tabindex="0" aria-label="项目画布" bind:this={stage} onkeydown={key} oncontextmenu={e=>boardMenu(e,true)} ondragover={e=>e.preventDefault()} ondrop={drop} onpointerdowncapture={capturePan} onpointerdown={e=>down(e)} onwheel={e=>{e.preventDefault();if(lineDrag||drag)return;gesture=false;let r=stage.getBoundingClientRect();zoom(e.deltaY<0?1.1:.9,e.clientX-r.left,e.clientY-r.top)}}>
+<div class="stagebox" class:receiving={ghost?.over} class:panning={drag?.mode==='pan'} class:hand={space} class:linking={!!linkFrom||!!reconnect} class:editing={!!activeFlow} class:bending={!!lineDrag?.bend} tabindex="0" aria-label="项目画布" bind:this={stage} onkeydown={key} oncontextmenu={e=>boardMenu(e,true)} ondragover={e=>e.preventDefault()} ondrop={drop} onpointerdowncapture={capturePan} onpointerdown={e=>down(e)} onwheel={wheelZoom}>
  <div class="world" class:glide={gesture} style:transform={'translate('+ox+'px,'+oy+'px) scale('+scale+')'}>
  <svg width="1" height="1" style="position:absolute;inset:0;overflow:visible;pointer-events:none">
  <defs>
@@ -955,16 +1038,16 @@
  {#each branches as edge (edge.key)}
  {@const {n,parent,key,branch,colorIndex}=edge}
  {@const path=curve(parent,n,bends[key]||(parallel.has(pairKey(n.id,parent.id))?Math.abs(n.x-parent.x)>=Math.abs(n.y-parent.y)?{x:0,y:40}:{x:48,y:0}:null))}
- <g class="aux" data-branch={n.id} data-from={parent.id} class:active={selectedAux===key} onpointerdown={e=>beginLine(e,{...path,a:parent,z:n},'',key)} oncontextmenu={e=>auxMenu(e,key)}>
+ <g class="aux" data-wire={key} data-branch={n.id} data-from={parent.id} class:active={selectedAux===key||pickedLines.has(key)} onpointerdown={e=>beginLine(e,{...path,a:parent,z:n},'',key)} oncontextmenu={e=>auxMenu(e,key)}>
  <title>{labels.get(parent.id)} → {labels.get(n.id)} · 拖动调整分支线</title>
- <path d={path.d} stroke-dasharray={dash(branch?.pattern)} stroke-linecap="round" stroke={hex(branch?.color)||['#4b9d8b','#be9566','#859acd','#819a8c'][colorIndex%4]} stroke-width="2" fill="none"/>
+ <path d={path.d} stroke-dasharray={dash(branch?.pattern)} stroke-linecap="round" stroke={hex(branch?.color)||branchColors[colorIndex%4]} stroke-width="2" fill="none"/>
  <path class="branch-hit" d={path.d} stroke-width={Math.min(30,Math.max(14,14/scale))}/>
  </g>
  {/each}
  {#each edges as edge}
  {@const route=arc(edge.a,edge.z,edge.lane,bends[edge.key])}
  {@const lineStyle=b.lineStyles?.[edge.key]}
- <g class="aux" class:active={selectedAux===edge.key} onpointerdown={e=>beginLine(e,{...route,...edge},'',edge.key)} oncontextmenu={e=>auxMenu(e,edge.key)}>
+ <g class="aux" data-wire={edge.key} class:active={selectedAux===edge.key||pickedLines.has(edge.key)} onpointerdown={e=>beginLine(e,{...route,...edge},'',edge.key)} oncontextmenu={e=>auxMenu(e,edge.key)}>
  <title>拖动调整资料关系线 · {edge.e.type}</title>
  <path class="relation-hit" d={route.d} stroke-width={Math.min(30,Math.max(14,14/scale))}/>
  <path d={route.d} fill="none" stroke={hex(lineStyle?.color)||'var(--accent)'} opacity={[edge.a.id,edge.z.id].includes(selected)?1:.45} stroke-dasharray={dash(lineStyle?.pattern,'6 4')} stroke-linecap="round" stroke-width="1.6"/>
@@ -974,18 +1057,18 @@
  {#each paths as line,i (line.f.id)}
  {@const f=line.f}
  {#if hex(f.color)}<marker id={'custom-'+i} markerWidth="11" markerHeight="11" refX="10" refY="5.5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L11 5.5L0 11L2 5.5Z" fill={hex(f.color)}/></marker>{/if}
- <g class="flow" style:--flow-color={hex(f.color)||'var(--accent)'} class:active={edgeId===f.id} data-flow={f.id} class:faded={reconnect?.id===f.id} onpointerdown={e=>beginLine(e,line)} oncontextmenu={e=>edgeMenu(e,f)} ondblclick={()=>editEdge(f)}>
- <title>{labels.get(f.from)} → {labels.get(f.to)} · {f.label}</title>
- <path class="flow-path" d={line.d} stroke-linecap="round" stroke-dasharray={dash(f.pattern)} marker-end={hex(f.color)?'url(#custom-'+i+')':'url(#flow-tip)'}/>
+ <g class="flow" style:--flow-color={hex(f.color)||'var(--accent)'} class:active={edgeId===f.id||pickedLines.has(f.id)} data-wire={f.id} data-flow={f.id} class:faded={reconnect?.id===f.id} onpointerdown={e=>beginLine(e,line)} oncontextmenu={e=>edgeMenu(e,f)} ondblclick={()=>editEdge(f)}>
+ <title>{endName(f.from,labels)} → {endName(f.to,labels)} · {f.label}</title>
+ <path class="flow-path" d={line.d} stroke-linecap="round" stroke-dasharray={dash(f.pattern)} marker-end={f.branchLine?undefined:hex(f.color)?'url(#custom-'+i+')':'url(#flow-tip)'}/>
  <path class="flow-hit" d={line.d} stroke-width={Math.min(30,Math.max(14,14/scale))}/>
  <text class="flow-label" x={line.x} y={line.y+4} text-anchor="middle">{f.label?.length>10?f.label.slice(0,9)+'…':f.label}</text>
- {#if edgeId===f.id&&!reconnect}
  {#each ['from','to'] as end}
- <circle class="endpoint-handle" data-handle={end} cx={line[end].x} cy={line[end].y} r={Math.min(11,Math.max(5,6/scale))} onpointerdown={e=>beginLine(e,line,end)} ondblclick={e=>e.stopPropagation()}>
- <title>拖动{end==='from'?'起':'终'}点到另一个节点</title>
+ {#if !reconnect&&(edgeId===f.id||!edgeId&&isPoint(f[end]))}
+ <circle class="endpoint-handle" class:loose={isPoint(f[end])} data-handle={end} cx={line[end].x} cy={line[end].y} r={Math.min(11,Math.max(5,6/scale))} onpointerdown={e=>beginLine(e,line,end)} ondblclick={e=>e.stopPropagation()}>
+ <title>拖动{end==='from'?'起':'终'}点到节点连接，拖到空白处放置</title>
  </circle>
- {/each}
  {/if}
+ {/each}
  </g>
  {/each}
  {#if reconnect}<path d={reconnect.path.d} fill="none" stroke="var(--accent)" stroke-dasharray="5 4" stroke-width="2" marker-end="url(#flow-tip)"/>{/if}
@@ -1015,20 +1098,20 @@
  {/each}
  </div>
  {#if styling}
- <StylePanel left={!activeFlow&&!selectedAux&&ox+cur.x*scale>stage.clientWidth/2} size={sizes.get(cur.id)} line={!!(activeFlow||selectedAux)} {decor} apply={applyStyle} close={()=>{styling=false;stageFocus()}}/>
+ <StylePanel left={!activeFlow&&!selectedAux&&ox+cur.x*scale>stage.clientWidth/2} size={sizes.get(cur.id)} line={!!(activeFlow||selectedAux||pickedLines.size&&!multi.size)} {decor} apply={applyStyle} close={()=>{styling=false;stageFocus()}}/>
  {/if}
  {#if marquee}<div class="marquee" style:left={marquee.left+'px'} style:top={marquee.top+'px'} style:width={marquee.w+'px'} style:height={marquee.h+'px'}></div>{/if}
  <div class="floating row" onpointerdown={e=>e.stopPropagation()} oncontextmenu={e=>selectedAux?auxMenu(e,selectedAux):activeFlow?edgeMenu(e,activeFlow):nodeMenu(e,cur)}>
- {#if (selected||activeFlow||selectedAux)&&!marquee&&!linkFrom&&!reconnect}
- <button class:active={styling} title={activeFlow||selectedAux?'连线样式':'节点样式'} aria-expanded={styling} onclick={showStyle}><Icon name="Palette" size={16}/>样式</button>
+ {#if (selected||activeFlow||selectedAux||grouped)&&!marquee&&!linkFrom&&!reconnect}
+ <button class:active={styling} title={activeFlow||selectedAux||pickedLines.size&&!multi.size?'连线样式':'节点样式'} aria-expanded={styling} onclick={showStyle}><Icon name="Palette" size={16}/>样式</button>
  {/if}
- {#if multi.size}
- <b aria-live="polite">已选 {multi.size} 个节点</b>
+ {#if grouped}
+ <b aria-live="polite">已选 {groupText}</b>
  {#if multi.has(root.id)}<small>保留中心节点</small>{/if}
- <button class="removeSelected" title="移除选中节点，仅从画布移除" aria-keyshortcuts="Delete" onclick={()=>remove()}><Icon name="Trash2" size={15}/>移除 {multi.size-Number(multi.has(root.id))} 个 <small>Del</small></button>
+ <button class="removeSelected" title="从画布移除所选节点和连线，资料关联保留" aria-keyshortcuts="Delete" onclick={()=>remove()}><Icon name="Trash2" size={15}/>移除所选 <small>Del</small></button>
  <button onclick={()=>{clearSelection();stageFocus()}}>取消选择 <small>Esc</small></button>
  {:else if marquee||(!selected&&!activeFlow&&!selectedAux&&!linkFrom)}
- <small>左键框选　·　中键平移　·　滚轮缩放</small>
+ <small>{paths.some(p=>isPoint(p.f.from)||isPoint(p.f.to))?'拖入节点接回连线，或拖动空心圆改接':'框选节点和连线　·　中键平移　·　滚轮缩放'}</small>
  {:else if linkFrom}
  <MoveRight size={18}/><span class="ellipsis">{branchMode?'选择要挂到当前节点下的子主题':'选择目标节点'}</span><button title="取消连线" onclick={()=>{clearLink();stageFocus()}}>取消<small>Esc</small></button>
  {:else if selectedAux}
@@ -1036,9 +1119,9 @@
  {#if treeTarget}<button title="删除分支线" onclick={()=>disconnect(selectedAux)}><Icon name="Trash2"/>删除分支线</button>{/if}
  <button title="重置弯曲" disabled={!b.bends?.[selectedAux]} onclick={()=>setBend(null,selectedAux,null)}><Icon name="Undo2"/>重置弯曲</button>
  {:else if reconnect}
- <small>松开鼠标连接到新节点 · Esc 取消</small>
+ <small>拖到节点连接，空白处放置 · Esc 取消</small>
  {:else if activeFlow}
- <span class="ellipsis endpoint">{labels.get(activeFlow.from)}</span><MoveRight size={16}/><span class="ellipsis endpoint">{labels.get(activeFlow.to)}</span>
+ <span class="ellipsis endpoint">{endName(activeFlow.from,labels)}</span><MoveRight size={16}/><span class="ellipsis endpoint">{endName(activeFlow.to,labels)}</span>
  <button title="编辑连线" onclick={()=>editEdge()}><Icon name="Pencil"/><span class="ellipsis endpoint">{activeFlow.label||'添加文字'}</span></button>
  <button title="重置弯曲" disabled={!activeFlow.bend} onclick={()=>setBend(activeFlow,'',null)}><Icon name="Undo2"/><span class="endpoint">重置弯曲</span></button>
  <button title="反转方向" onclick={()=>reverseEdge(activeFlow)}><Icon name="RefreshCw"/></button>
@@ -1093,7 +1176,9 @@
 .aux text{pointer-events:all}
 .branch-hit,.relation-hit{pointer-events:stroke;stroke:transparent;fill:none}
 .endpoint-handle{pointer-events:all;stroke:var(--accent);stroke-width:2;fill:var(--panel);cursor:crosshair}
-.endpoint-handle:hover{fill:var(--accent)}
+.endpoint-handle.loose{fill:var(--panel);stroke:var(--flow-color);stroke-width:2.4;filter:drop-shadow(0 1px 3px #0002)}
+.endpoint-handle:hover,.receiving .endpoint-handle.loose{fill:var(--flow-color);stroke:var(--panel)}
+.flow.active .flow-path{filter:drop-shadow(0 0 3px var(--sel))}
 .flow.faded{opacity:.25}
 .bending,.bending .flow,.bending .aux{cursor:grabbing}
 .linking :is(.aux text,.branch-hit,.relation-hit,.endpoint-handle){pointer-events:none}

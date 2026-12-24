@@ -1,7 +1,7 @@
 import {guide,researchMap} from './researchMap.mjs'
 import {directoryIndex} from './directoryIndex.mjs'
 import {board,create,appendRoots,uid,call,today,base} from './lib'
-import {layoutFlow,removeNodes} from './boardFlow.mjs'
+import {layoutFlow,removeNodes,sameEnd,reconnectLine} from './boardFlow.mjs'
 import {incoming,setIncoming,wouldCycle} from './boardBranches.mjs'
 const required=(x,what='对象')=>{if(!x)throw Error('未找到或未指定'+what);return x}
 const by=(list,id)=>required(list.find(x=>x.id===id))
@@ -270,7 +270,7 @@ export async function operate(key,q,ctx){
   const n=q.node_id?by(b.nodes,q.node_id):{id:uid(),x:300+Math.floor(i/5)*300,y:i%5*120,parent:root.id}
   if(q.remove){
    if(n===root||!q.node_id)throw Error('请选择非根节点')
-   removeNodes(b,[n.id])
+   removeNodes(b,[n.id],{uid})
   }else{
    if(q.file_id&&q.event_id)throw Error('每个节点只能绑定一个来源')
    if(q.parent_ids!==undefined&&q.parent_id!==undefined)throw Error('请只指定 parent_id 或 parent_ids')
@@ -312,9 +312,20 @@ export async function operate(key,q,ctx){
   if(q.remove){
    required(q.flow_id);b.flows=list.filter(x=>x.id!==f.id)
   }else{
-   const from=q.from||f.from,to=q.to||f.to
-   by(b.nodes,from);by(b.nodes,to)
-   if(from===to||list.some(x=>x!==f&&x.from===from&&x.to===to))throw Error('不能连接自身或重复连接')
+   const from=required(q.from??f.from,'起点'),to=required(q.to??f.to,'终点')
+   for(const end of [from,to])if(typeof end==='string')by(b.nodes,end)
+   if(sameEnd(from,to)||list.some(x=>x!==f&&!!x.branchLine===!!f.branchLine&&sameEnd(x.from,from)&&sameEnd(x.to,to)))throw Error('不能连接自身或重复连接')
+   // Completing a detached branch restores the hierarchy, including its
+   // cycle checks and styles. Validate both changed endpoints in one step.
+   if(f.branchLine&&typeof from==='string'&&typeof to==='string'){
+    const next={...f,from,to}
+    assign(next,{bend:q.bend,color:q.color,pattern:q.pattern})
+    const staged={...b,flows:list.map(x=>x===f?next:x)}
+    const error=reconnectLine(staged,next,'to',to,new Map(b.nodes.map(n=>[n.id,n])))
+    if(error)throw Error(error)
+    Object.assign(b,staged)
+    await save(2,'',b.id);return {from,to,restored_branch:true}
+   }
    assign(f,{from,to,label:q.label,bend:q.bend,color:q.color,pattern:q.pattern})
    if(!q.flow_id)b.flows=[...list,f]
   }

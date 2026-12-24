@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -35,8 +36,17 @@ static class FolioUpdate {
             }
         } catch {}
     }
+    [DllImport("shell32.dll", ExactSpelling=true, CharSet=CharSet.Unicode)]
+    static extern void SHChangeNotify(int eventId,uint flags,string path,IntPtr unused);
+
     static Process Restart(string root) {
-        return Process.Start(new ProcessStartInfo(Path.Combine(root,"FolioTrace.exe")){WorkingDirectory=root,UseShellExecute=false});
+        string exe=Path.Combine(root,"FolioTrace.exe");
+        // Upgrades and rollbacks reuse the same path. Invalidate just this Shell item.
+        const int SHCNE_UPDATEITEM=0x2000;
+        const uint SHCNF_PATHW=0x5, SHCNF_FLUSHNOWAIT=0x2000;
+        try { SHChangeNotify(SHCNE_UPDATEITEM,SHCNF_PATHW|SHCNF_FLUSHNOWAIT,exe,IntPtr.Zero); }
+        catch(Exception) { } // Missing Shell support must not block either restart.
+        return Process.Start(new ProcessStartInfo(exe){WorkingDirectory=root,UseShellExecute=false});
     }
     static int Main(string[] args) {
         if(args.Length<7)return 1;
