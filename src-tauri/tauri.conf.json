@@ -1,5 +1,5 @@
 {
- "$schema":"https://schema.tauri.app/config/2","productName":"FolioTrace","version":"1.9.0","identifier":"local.foliotrace.desktop",
+ "$schema":"https://schema.tauri.app/config/2","productName":"FolioTrace","version":"1.9.1","identifier":"local.foliotrace.desktop",
  "build":{"frontendDist":"../dist"},
  "app":{"withGlobalTauri":true,"windows":[{"title":"FolioTrace","decorations":false,"shadow":true,"width":1440,"height":900,"minWidth":880,"minHeight":580,"center":true,"dragDropEnabled":true}],"security":{"capabilities":[{"identifier":"main","windows":["main"],"permissions":["core:event:allow-listen","core:event:allow-unlisten","core:window:allow-start-dragging","core:window:allow-internal-toggle-maximize","core:window:allow-is-maximized","core:window:allow-toggle-maximize","core:window:allow-minimize","core:window:allow-close"]}]}},
  "bundle":{"active":false,"icon":["../art/icon.ico"]}

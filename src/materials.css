@@ -158,19 +158,21 @@
 .shell :is(.dialog,.page,.projectHead,.tools,.bar,.batch,.inspector,.agentPanel)
  button:not(.quiet,.primary,.active,.panel,.line,.purgeConfirm,.toBoard,.pick,.scopeChip,
  .switch button,.tabs button,.appearance button,.folderColors button,.swatches button,.mode button,.materials button){
- background:var(--sheen),var(--face);
+ background:var(--action-sheen,var(--sheen)),var(--action-face,var(--face));
+ backdrop-filter:var(--action-filter,none);
  border-radius:var(--radius);
- border-color:var(--edge);
- box-shadow:var(--lift);
+ border-color:var(--action-edge,var(--edge));
+ box-shadow:var(--action-depth,var(--lift));
  &:hover:enabled{
-  background-color:var(--hover);
+  background-color:var(--action-hover,var(--hover));
   border-color:color-mix(in srgb,var(--accent) 36%,var(--edge));
  }
- &:active:enabled{box-shadow:inset 0 1px 3px var(--shadow)}
+ &:active:enabled{box-shadow:var(--action-pressed,inset 0 1px 3px var(--shadow))}
 }
 .shell button.primary:not(.purgeConfirm){
  color:var(--button-ink);
  background:var(--button-glint),var(--button-bg);
+ backdrop-filter:var(--action-filter,none);
  border-radius:var(--radius);
  box-shadow:var(--depth);
 }
@@ -210,13 +212,70 @@
 }
 .shell :is(.settingsTabs,.appearance .mode)>button{position:relative}
 .shell .settingsTabs.switch>button.active{background:transparent!important;box-shadow:none}
-.shell.glass:not(.opaque) :is(.settingsTabs,.appearance .mode)::before{
- background:linear-gradient(163deg,var(--rim),transparent 32%),var(--face);
- box-shadow:inset 0 0 0 1px var(--rim),0 2px 5px var(--shadow);
-}
-.shell.glass:not(.opaque) button.primary:not(.purgeConfirm){
- background-image:radial-gradient(ellipse 76% 64% at 50% 0%,#ffffff38,transparent),var(--button-glint);
- box-shadow:inset 0 0 0 1px #fff4,inset 0 -2px 5px #00183d18,var(--depth);
+/* The face and the highlights must both transmit the surface behind the control.
+   Keep text at full opacity. Fall back to the solid actions for accessibility. */
+@media (not (prefers-reduced-transparency:reduce)) and (forced-colors:none) and (not (prefers-contrast:more)){
+ .shell.glass:not(.opaque){
+  --action-filter:blur(9px) saturate(155%);
+  --action-face:#ffffff38;
+  --action-hover:#ffffff60;
+  --action-edge:#ffffff9c;
+  --action-sheen:linear-gradient(158deg,#ffffff57,transparent 38%,transparent 69%,#ffffff27);
+  --action-depth:inset 0 1px 1px #ffffffb8,inset 0 -1px 2px #21487912,
+   0 0 0 1px #17366517,0 3px 9px -3px var(--shadow);
+  --action-pressed:inset 0 1px 4px #03163636,inset 0 -1px 1px #ffffff52;
+  --button-ink:color-mix(in srgb,var(--solid) 43%,#081328);
+  --button-bg:color-mix(in srgb,var(--hue) 29%,transparent);
+  --button-glint:radial-gradient(ellipse 67% 73% at 26% -18%,#fff9,transparent),
+   linear-gradient(156deg,#ffffff24,transparent 43%,color-mix(in srgb,var(--accent) 11%,transparent) 81%,#ffffff30);
+  --depth:inset 0 1px 1px #ffffffc9,inset 0 -2px 3px color-mix(in srgb,var(--solid) 17%,transparent),
+   0 0 0 1px color-mix(in srgb,var(--accent) 38%,transparent),0 4px 12px -4px var(--ring);
+  --chosen:var(--action-hover);
+  --sheet:color-mix(in srgb,var(--panel) 67%,transparent);
+  --wash:color-mix(in srgb,var(--hue) 25%,transparent);
+  --glow:#97dbef44;
+  --track:#29437329;
+ }
+ .shell.glass.dark:not(.opaque){
+  --action-face:#f1f7ff10;
+  --action-hover:#f1f7ff23;
+  --action-edge:#ffffff33;
+  --action-sheen:linear-gradient(158deg,#ffffff1f,transparent 40%,transparent 68%,#ffffff09);
+  --action-depth:inset 0 1px 1px #ffffff26,inset 0 -1px 2px #08173326,0 3px 10px #03091826;
+  --button-ink:color-mix(in srgb,var(--light) 20%,white);
+  --button-bg:color-mix(in srgb,var(--solid) 36%,transparent);
+  --button-glint:radial-gradient(ellipse 68% 74% at 26% -18%,#ffffff40,transparent),
+   linear-gradient(152deg,#ffffff0c,transparent 47%,#03173824 81%,#ffffff14);
+  --depth:inset 0 1px 1px #ffffff4a,inset 0 -1px 3px #030f284d,
+   0 0 0 1px color-mix(in srgb,var(--light) 54%,transparent),0 4px 12px -4px #04081b6b;
+  --sheet:#131c2adc;
+  --wash:color-mix(in srgb,var(--solid) 27%,transparent);
+  --glow:#4da3e326;
+  --track:#080e1f70;
+ }
+ .shell.glass:not(.opaque) .dialog{
+  background:radial-gradient(ellipse 38% 25% at 97% 105%,var(--wash),transparent),
+   radial-gradient(ellipse 31% 26% at 7% 104%,var(--glow),transparent),var(--sheen),var(--sheet);
+ }
+ .shell.glass:not(.opaque) .dialog:not(.preferences,.fileViewer,.looks) .body footer{
+  background:var(--chrome);
+ }
+ .shell.glass:not(.opaque) button.primary:not(.purgeConfirm){
+  border-color:var(--action-edge);
+  &:hover:enabled{background-color:color-mix(in srgb,var(--button-bg) 90%,var(--solid))}
+  &:active:enabled{box-shadow:var(--action-pressed)}
+ }
+ .shell.glass:not(.opaque) :is(.settingsTabs,.appearance .mode)::before{
+  background:var(--action-sheen),var(--action-hover);
+  box-shadow:var(--action-depth);
+  backdrop-filter:var(--action-filter);
+ }
+ .shell.glass:not(.opaque) .appearance .switches input{
+  background:var(--action-sheen),var(--track);
+  box-shadow:inset 0 1px 2px #071b3833,inset 0 0 0 1px var(--edge),0 1px 0 var(--action-edge);
+  &:checked{background-color:color-mix(in srgb,var(--solid) 73%,transparent)}
+  &:before{background:linear-gradient(145deg,#fff,#ffffffcf);box-shadow:0 1px 3px #04183154,inset 0 1px 1px white}
+ }
 }
 .shell :is(.page,.settingsPage,.commandMenu,.rail,.inspector,.shelf,.bar,.floating){overscroll-behavior:contain}
 @media(prefers-reduced-motion:no-preference){
