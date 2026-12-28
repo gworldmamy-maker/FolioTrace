@@ -4,12 +4,42 @@ use tauri::{Manager,Emitter};
 use serde_json::{Value,json};
 mod clipboard;
 mod drag;
+#[cfg(feature="shell-fixture")]
+mod shell_fixture;
 mod recycle;
 
 type Pipe=Arc<Mutex<ChildStdin>>;
 fn send(pipe:&Pipe,v:Value)->Result<(),String>{
  let mut stream=pipe.lock().map_err(|e|e.to_string())?;
  writeln!(stream,"{}",v).map_err(|e|e.to_string())
+}
+// Synthetic WebView drags must not pick up the user's actual cursor or button state.
+static OFFSCREEN_TEST:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
+// WebView2 stops sending pointermove once an uncaptured mouse leaves the
+// client area. Expose only a position clipped to our own window, in fractions
+// of the client size so WebView zoom and Windows display scaling stay aligned.
+#[tauri::command]
+fn canvas_border(window:tauri::WebviewWindow)->Option<(f64,f64,bool)>{
+ if OFFSCREEN_TEST.get()==Some(&true){return None}
+ let origin=window.inner_position().ok()?;
+ let size=window.inner_size().ok()?;
+ if size.width==0||size.height==0{return None}
+ let point=window.cursor_position().ok()?;
+ let x=(point.x as f64-origin.x as f64)/size.width as f64;
+ let y=(point.y as f64-origin.y as f64)/size.height as f64;
+ Some((x.clamp(0.,1.),y.clamp(0.,1.),drag::still_dragging()))
+}
+#[tauri::command]
+fn drag_over_other_window(window:tauri::WebviewWindow)->bool{
+ use windows::Win32::{Foundation::POINT,UI::WindowsAndMessaging::{GetAncestor, GetCursorPos, WindowFromPoint, GA_ROOT}};
+ if OFFSCREEN_TEST.get()==Some(&true){return false}
+ let Ok(owner)=window.hwnd() else{return false};
+ let mut point=POINT::default();
+ unsafe {
+  if !drag::still_dragging()||GetCursorPos(&mut point).is_err(){return false}
+  let target=WindowFromPoint(point);
+  !target.is_invalid() && GetAncestor(target,GA_ROOT)!=owner
+ }
 }
 #[tauri::command]
 fn request(pipe:tauri::State<Pipe>,id:u32,key:String,args:Vec<Value>)->Result<(),String>{
@@ -56,7 +86,7 @@ fn native(msg:Value,pipe:Pipe,handle:tauri::AppHandle){
  "open"=>{out=json!(open_file(msg["path"].as_str().unwrap_or("")))},
  "dragOut"=>{
  let paths=serde_json::from_value::<Vec<String>>(msg["paths"].clone()).unwrap_or_default();
- let result=drag::begin(&handle,paths);
+ let result=if OFFSCREEN_TEST.get()==Some(&true){Ok(false)}else{drag::begin(&handle,paths)};
  out=result.map(|copied|json!(copied)).unwrap_or_else(|error|json!({"error":error}));
  },
  "clipboardRead" | "clipboardWrite" | "recycle"=>{
@@ -79,8 +109,14 @@ fn native(msg:Value,pipe:Pipe,handle:tauri::AppHandle){
 fn main(){
  let builder=tauri::Builder::default();
  let isolated=std::env::var_os("FOLIOTRACE_TEST_DIR").is_some_and(|d|std::path::Path::new(&d).is_absolute());
+ let _=OFFSCREEN_TEST.set(isolated&&std::env::var("FOLIOTRACE_UI_OFFSCREEN").as_deref()==Ok("1"));
  let builder=if isolated{builder}else{builder.plugin(tauri_plugin_single_instance::init(|app,_,_|{if let Some(w)=app.get_webview_window("main"){let _=w.unminimize();let _=w.set_focus();}}))};
  builder.setup(|app|{
+ if OFFSCREEN_TEST.get()==Some(&true){
+  app.get_webview_window("main").unwrap().set_position(tauri::PhysicalPosition::new(-20000,-20000))?;
+ }
+ #[cfg(feature="shell-fixture")]
+ shell_fixture::mount(app.get_webview_window("main").unwrap().hwnd()?)?;
  let dir=std::env::current_exe()?.parent().unwrap().to_owned();
  let mut child=Command::new(dir.join("runtime").join("node.exe"))
  .arg("--no-warnings").arg(dir.join("runtime").join("service.cjs"))
@@ -124,6 +160,6 @@ fn main(){
    let _=w.emit("desk-message",json!({"drag":drag}));
   }
  })
- .invoke_handler(tauri::generate_handler![request])
+ .invoke_handler(tauri::generate_handler![request,drag_over_other_window,canvas_border])
  .run(tauri::generate_context!()).expect("FolioTrace 启动失败");
 }

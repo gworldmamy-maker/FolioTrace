@@ -1,11 +1,14 @@
 {
   "name": "foliotrace",
-  "version": "1.9.2",
+  "version": "1.14.1",
   "description": "FolioTrace · 本地项目资料管理器",
   "scripts": {
     "build": "vite build",
     "start": "node launch.cjs",
-    "test": "node tests/check.cjs",
+    "test": "node tests/check.cjs && node tests/search.mjs && node tests/board-arrange.mjs && node tests/board-clipboard.mjs && node tests/explorer-interactions.mjs && node tests/board-auto-pan.mjs && node tests/board-audit.mjs && node tests/sketch.mjs",
+    "test:workspace": "node tests/preview-ui.cjs && node tests/line-edit.cjs && node tests/ui.cjs search && node tests/ui.cjs file-history && node tests/ui.cjs board-arrange && node tests/ui.cjs canvas-tree && node tests/ui.cjs edge-pan && node tests/ui.cjs sketch",
+    "test:explorer": "node tests/explorer.cjs && node tests/imports.cjs && node tests/transfers.cjs && node tests/explorer-path.cjs && node tests/directory-tree.cjs && node tests/explorer-interactions.mjs && node tests/check.cjs && node tests/ui.cjs quiet && node tests/ui.cjs workbench && node tests/ui.cjs drag-export && node tests/ui.cjs file-history && node tests/ui.cjs explorer",
+    "test:scale": "node tests/ui.cjs scale",
     "pack": "pwsh -NoProfile -File build.ps1",
     "installer": "pwsh -NoProfile -File installer.ps1",
     "release:local": "npm run pack && npm run installer && node scripts/release.cjs",

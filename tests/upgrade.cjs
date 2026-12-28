@@ -45,7 +45,7 @@ module.exports=async function({start,db,stop,sleep,out}){
  assert(fs.existsSync(original))
  await row('曲线对比').click()
  if(!await dir('归档图件').isVisible())await dir('工程样例').locator('.dirToggle').click()
- await row('曲线对比').dragTo(dir('归档图件').locator('.dirName'))
+ await row('曲线对比').locator('.dragContent').dragTo(dir('归档图件').locator('.dirName'))
  await dialog('确认移动 1 份')
  const target=path.join(parent,'归档图件','曲线对比.png')
  await el('.inspector').getByText(target,{exact:true}).waitFor()

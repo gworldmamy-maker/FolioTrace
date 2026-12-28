@@ -42,13 +42,31 @@ op('activity','列出当前会话中最近执行的操作及结果。',{},true)
 const bend=z.object({x:coord,y:coord}).nullable().optional()
 op('branch','用来源和目标节点 ID 添加、调整或移除一条分支，不影响其他来源。bend 为中点偏移，null 重置。relation_type 指定已有资料关系时仅编辑其画布样式。',{project_id,board_id,from:id,to:id,color:tint,pattern,bend,remove:flag,relation_type:opt},false,true)
 op('board_screenshot','截取当前画布并返回 PNG 图片与坐标，默认 viewport 当前视野，full 全部展开内容，region 指定画布坐标左上角及宽高。可直接调用，指定项目和画布时先打开。每次编辑后重新截图检查。',{project_id:opt,board_id:opt,mode:choice('viewport','full','region').optional(),region:z.strictObject({x:coord,y:coord,width:z.number().min(1).max(100000),height:z.number().min(1).max(100000)}).optional(),max_size:z.number().int().min(400).max(2560).optional()})
-op('board_action','操作当前项目画布。select、copy、cut、duplicate、delete 可指定 node_ids 或 flow_ids，也可同时指定两者。paste 可指定中心 x、y。zoom 为绝对倍率。',{project_id,board_id,action:choice('select','select_all','copy','cut','paste','duplicate','delete','undo','redo','fit','zoom'),node_ids:ids.optional(),flow_ids:ids.optional(),x:coord.optional(),y:coord.optional(),zoom:z.number().min(.06).max(2.3).optional()},false,true)
+op('board_action','操作当前项目画布。select、copy、cut、duplicate、delete 可指定 node_ids 或 flow_ids，也可同时指定两者。paste 可指定中心 x、y。zoom 为绝对倍率，fit_selection 聚焦选区，separate 仅错开当前可见的重叠节点，保留锁定位置，可撤销。',{project_id,board_id,action:choice('select','select_all','copy','cut','paste','duplicate','delete','undo','redo','fit','fit_selection','separate','zoom'),node_ids:ids.optional(),flow_ids:ids.optional(),x:coord.optional(),y:coord.optional(),zoom:z.number().min(.06).max(2.3).optional()},false,true)
 op('library','查看当前资料库路径、恢复库和存储位置。',{},true)
 op('move_library','将全部库复制到 directory 下新建的 FolioTrace 文件夹，原库保留，校验后自动重启。重连后用 library 核对。',{directory:name},false,true)
 op('purge_project','永久删除已移除项目的软件记录，保留磁盘原件。',{project_id},false,true)
-op('research_map','直接创建研究过程专题画布。按顺序传入 stages，items 用唯一 key 和 parents 连接阶段或其他条目，可用 file_id、event_id 或 root_id+relative。links 用 key 连接计算、输出、参数等证据。reference 仅借用指定画布风格。',{
- project_id,name,reference:z.strictObject({project_id,board_id}).optional(),
- stages:z.array(z.strictObject({key:id,label:name})).min(2).max(12),
+op('project_brief','整理项目的第一步。只读返回跨分组阅读清单、真实 ID、事件和版本线索、关系及同名和缺失风险。候选不代表已读正文。',{project_id,query:str,limit:z.number().int().min(1).max(40).optional()},true)
+op('board_audit','只读检查画布节点重叠、交叉、穿线、孤立、悬空及来源覆盖。返回问题 ID、局部截图区域与修复建议。对当前画布采用实测尺寸。',{project_id,board_id},true)
+// The agent owns composition and semantics. Never infer edges from input order.
+const key=z.string().trim().min(1).max(80)
+const annotation=z.string().trim().max(500).optional()
+const card=z.strictObject({
+ key,label:name.optional(),x:coord.optional(),y:coord.optional(),file_id:opt,event_id:opt,root_id:opt,relative:str,
+ width:z.number().int().min(64).max(1600).optional(),height:z.number().int().min(32).max(1000).optional(),
+ shape:choice('rect','round','pill','diamond','oval').optional(),color:tint,caption:annotation
+})
+const wire=z.strictObject({key,from:key.optional(),to:key.optional(),kind:choice('branch','flow').optional(),label:name.optional(),color:tint,pattern,bend,routing:choice('curve','rail').optional(),caption:annotation})
+op('board_sketch','自由构图，返回真实画布 PNG、尺寸、质量检查及临时 draft_id。不会保存或改动现有图。首次给 name 和 nodes，每个新节点给唯一 key、中心 x/y 及 label 或真实来源。root_key 指中心节点，默认首项。links 仅连接明确关系，branch 表归属，flow 为有向线。caption 写依据、位置或疑点，intent 简述整理目标。再次传 draft_id 和按 key 的局部变动即可迭代，omit_nodes 自动移除相连的旧线，omit_links 可单独删除线。保留最近 8 份草稿，断开即清空。',{
+ project_id,draft_id:opt,name:name.optional(),intent:annotation,root_key:key.optional(),
+ nodes:z.array(card).max(180).optional(),links:z.array(wire).max(300).optional(),
+ omit_nodes:z.array(key).max(180).optional(),omit_links:z.array(key).max(300).optional(),
+ max_size:z.number().int().min(400).max(2560).optional()
+},true)
+op('save_sketch','将已查看的草稿保存成一张新专题画布，返回节点和线的实际 ID。不会覆盖旧画布或改动磁盘原件。',{project_id,draft_id:id})
+op('research_map','仅用于用户明确要求按研究阶段绘图的场景。自由整理项目优先用 board_sketch。按顺序传 stages，并列主题设 sequence=false。items 以唯一 key、parents 绑定阶段与来源，links 用 key 连接。',{
+ project_id,name,title:name.optional(),sequence:flag,reference:z.strictObject({project_id,board_id}).optional(),
+ stages:z.array(z.strictObject({key:id,label:name,transition:z.string().trim().max(10).optional()})).min(2).max(12),
  items:z.array(z.strictObject({key:id,parents:ids.min(1),label:name.optional(),file_id:opt,event_id:opt,root_id:opt,relative:str})).max(150),
  links:z.array(z.strictObject({from:id,to:id,label:z.string().max(240),pattern,color:tint,bend})).max(200).optional()
 })

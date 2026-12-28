@@ -44,7 +44,13 @@ button.primary{border-radius:10px;box-shadow:0 2px 5px color-mix(in srgb,var(--s
 button.primary:hover:not(:disabled){box-shadow:0 3px 9px color-mix(in srgb,var(--solid) 22%,transparent);transform:translateY(-1px)}
 button.primary:active:not(:disabled){transform:scale(.97)}
 button.quiet:hover:not(:disabled),button:not(.primary,.active):hover:not(:disabled){background-color:var(--soft)}
-select{font-size:13px;padding:0 24px 0 11px;appearance:none;background-image:linear-gradient(45deg,transparent 45%,var(--muted) 45% 70%,transparent 70%),linear-gradient(135deg,transparent 35%,var(--muted) 35% 60%,transparent 60%);background-size:5px 5px,5px 5px;background-repeat:no-repeat;background-position:calc(100% - 13px) 53%,calc(100% - 9px) 53%}
+select{
+ --select-arrow:linear-gradient(45deg,transparent 45%,var(--muted) 45% 70%,transparent 70%),
+  linear-gradient(135deg,transparent 35%,var(--muted) 35% 60%,transparent 60%);
+ --select-arrow-pos:calc(100% - 13px) 53%,calc(100% - 9px) 53%;
+ font-size:13px;padding:0 24px 0 11px;appearance:none;background-image:var(--select-arrow);
+ background-size:5px 5px,5px 5px;background-repeat:no-repeat;background-position:var(--select-arrow-pos);
+}
 input:not([type=checkbox]),textarea{transition:box-shadow .2s var(--ease),background .16s var(--ease);user-select:text}
 input:not([type=checkbox]):focus,textarea:focus,select:focus{outline:none;border-color:var(--accent)!important;box-shadow:0 0 0 3px color-mix(in srgb,var(--hue) 24%,transparent)}
 input[type=checkbox]:not(.switches input){appearance:none;border-radius:5px;background:var(--panel);border-color:color-mix(in srgb,var(--muted) 45%,transparent);padding:0;display:grid;place-items:center}
@@ -74,6 +80,21 @@ header .search:hover{background:var(--panel)!important;box-shadow:0 0 0 1px var(
 .themeBtn{position:relative;color:var(--accent)}.themeBtn:after{content:"";position:absolute;width:6px;height:6px;border-radius:50%;background:var(--hue);right:4px;bottom:6px;box-shadow:0 0 0 1.5px var(--panel)}
 kbd{background:var(--glass);border-color:var(--line);border-radius:5px}
 .shell .page{padding:27px 32px 52px;animation:enterPage .25s var(--ease)}
+.shell>main{--page-inset:32px}
+.shell>main>header,.shell>main>.projectHead{padding-left:var(--page-inset)}
+.shell>main>.projectHead{padding-right:var(--page-inset)}
+.shell>main>header .crumb{padding-inline:6px;margin-inline:-6px}
+.shell>main>header>svg{color:var(--muted)}
+.shell>main>header .historyNav{flex-shrink:0}
+.shell>main>header .historyNav button{width:30px;height:30px}
+.shell>main>header .themeBtn{width:34px}
+.shell>main>header.desktop .search{container:header-search / inline-size}
+@container header-search (width < 232px){.search kbd{display:none}}
+.shell>main>.page>.heading h1{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.shell>main>.page>.heading :is(select,.viewSwitch){flex-shrink:0}
+.shell>main>.page>.heading+.section-title{margin-top:0}
+@media(max-width:1280px){.shell>main{--page-inset:22px}}
+@media(max-width:970px){.shell>main{--page-inset:18px}}
 .heading{margin-bottom:24px;gap:10px}
 .heading h1{font-size:26px;line-height:36px}.heading select{border:none;box-shadow:none;color:var(--muted);background-color:transparent}
 .section-title{font-size:16px;margin:28px 0 14px;gap:9px}
@@ -86,6 +107,21 @@ kbd{background:var(--glass);border-color:var(--line);border-radius:5px}
 .shell .project:hover:not(.list){transform:translateY(-3px);box-shadow:0 3px 6px #14233808,0 12px 27px #1423380f;border-color:color-mix(in srgb,var(--hue) 40%,var(--line))}
 .shell .project:active:not(.list){transform:scale(.989)}
 .shell .project.list{box-shadow:none;border-radius:0}
+.shell .project.list:last-child{border-bottom:0}
+.shell .project.list .summary{
+ grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) clamp(164px,16vw,216px);
+ padding:12px 18px;gap:16px;
+}
+.shell .project.list .summary:has(.removedActions){grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) 152px auto}
+.shell .project.list .summary h2{font-size:15px;line-height:23px}
+.shell .project.list .summary .muted{margin:0}
+.shell .project.list .removedActions{gap:4px}
+.shell.compact .project.list .summary{padding-block:7px}
+@media(max-width:1050px){
+ .shell .project.list .summary:has(.removedActions){grid-template-columns:minmax(0,1fr) 152px auto;row-gap:2px}
+ .shell .project.list .summary:has(.removedActions) .muted{grid-column:1;grid-row:2}
+ .shell .project.list .summary:has(.removedActions) .row:not(:first-child){grid-row:1/3}
+}
 .artwork{position:relative;overflow:hidden}
 .shell .cover{height:100px}
 .artwork .cover{transition:transform .58s var(--ease)}
@@ -204,8 +240,8 @@ kbd{background:var(--glass);border-color:var(--line);border-radius:5px}
 /* Keep navigation and actions stationary while the page changes. */
 .shell:has(>.overlay) .windowControls{z-index:19}
 .dialog.preferences{height:min(564px,90vh)}
-.dialog.spot{height:min(540px,76vh)}
-.spot>.body{flex:1;min-height:0;overflow:hidden;padding-bottom:16px}
+.dialog.spot{height:min(610px,82vh)}
+.spot>.body{gap:10px;flex:1;min-height:0;overflow:hidden;padding-bottom:16px}
 .spot>.body>:nth-child(3){flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
 .spot>.body:after{display:none}
 .spot>.body .empty{display:grid;align-content:center;height:100%;min-height:0;padding:12px}

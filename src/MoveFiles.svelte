@@ -2,7 +2,7 @@
  import {call,base} from './lib'
  import Icon from './Icon.svelte'
  import {onMount} from 'svelte'
- export let p,roots,pf,directories,draft,close,notify,move,refreshFolders
+ export let p,roots,pf,directories,draft,close,move,refreshFolders
  let root=draft.root||roots.find(x=>x.folder)?.id||'',prefix=draft.prefix||'',query='',name='',creating=false,loading=false,review,err='',seq=0
  $: options=folders(root,directories,pf)
  $: results=options.filter(x=>!query||x.toLowerCase().includes(query.toLowerCase()))
@@ -31,7 +31,7 @@
  loading=true;err=''
  try{
  const path=await call('makeFolder',p.id,root,prefix,name.trim())
- await refreshFolders();query='';choose(root,path);notify('文件夹已创建')
+ await refreshFolders();query='';choose(root,path)
  }catch(e){err=e.message}finally{loading=false}
  }
  onMount(()=>{if(draft.root)preview()})
@@ -42,20 +42,20 @@
  <div class="row"><select aria-label="目标根目录" class="grow" disabled={loading} value={root} onchange={e=>{choose(e.target.value,'');query=''}}>{#each roots.filter(x=>x.folder) as r}<option value={r.id}>{r.p}</option>{/each}</select><input placeholder="搜索目标文件夹" bind:value={query}/></div>
  <div class="targets">
  {#each results.slice(0,300) as path}
- <button class="quiet" class:active={path===prefix} disabled={loading} onclick={()=>choose(root,path)} title={path||target?.p}>
+ <button class="quiet" class:active={path===prefix} disabled={loading} onclick={()=>choose(root,path)} ondblclick={()=>{if(!loading)preview()}} title={path||target?.p}>
  <Icon name={path===prefix?'FolderOpen':'Folder'} size={17} color="var(--accent)"/><span class="ellipsis">{path||base(target?.p)||target?.p}</span>
  {#if !path}<small>根目录</small>{/if}</button>
  {:else}<p>未找到文件夹</p>{/each}
  {#if results.length>300}<small>已显示前 300 项，请搜索文件夹名。</small>{/if}
  </div>
  <small class="path">移至　{target?.p}{prefix?'\\'+prefix:''}</small>
- {#if creating}<div class="row"><input class="grow" placeholder="新文件夹名称" bind:value={name}/><button disabled={!name.trim()||loading} onclick={create}>在磁盘创建</button><button onclick={()=>creating=false}>取消新建</button></div>{/if}
+ {#if creating}<div class="row"><input class="grow" placeholder="新文件夹名称" bind:value={name} onkeydown={e=>{if(e.key==='Enter'&&!e.repeat&&!e.isComposing&&e.keyCode!==229&&name.trim()&&!loading){e.preventDefault();create()}}}/><button disabled={!name.trim()||loading} onclick={create}>在磁盘创建</button><button onclick={()=>creating=false}>取消新建</button></div>{/if}
 {:else}
- <b>可以移动 {review.entries.length} 份 · 跳过 {review.blocked.length} 份</b>
+ <b>移动 {review.entries.length} 份原件{#if review.blocked.length} · 跳过 {review.blocked.length} 份{/if}</b>
  <small>受影响的项目　{review.projects.join('、')||'无'}</small>
  <div class="items">{#each review.entries as a}<div class="path item"><small>{a.source}</small><div>→　{a.target}</div></div>{/each}
  {#each review.blocked as reason}<p class="warn">{reason}</p>{/each}</div>
- <div class="warn">这会更改磁盘上的原件位置。FolioTrace会同步引用，其他软件中的外部链接可能需要手动更新。仅支持同一磁盘卷，不覆盖同名文件。</div>
+ {#if review.entries.length}<small>磁盘路径会改变，项目引用将同步更新。其他软件中的链接可能需要手动更新。</small>{/if}
 {/if}
 {#if err}<div class="warn">{err}</div>{/if}
 <footer>

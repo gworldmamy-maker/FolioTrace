@@ -67,7 +67,7 @@ module.exports=async({start,stop,db,sleep,out})=>{
   await hit('.trail','工程样例')
   await item('归档').waitFor()
   await el('button[title="切换视图"]').click()
-  await el('.fileline[data-file]').filter({hasText:'总说明.txt'}).dragTo(item('归档'))
+  await el('.fileline[data-file]').filter({hasText:'总说明.txt'}).locator('.dragContent').dragTo(item('归档'))
   await el('.dialog').getByText('确认移动 1 份').waitFor()
   await hit('.dialog','取消')
   assert(fs.existsSync(path.join(root,'总说明.txt')))

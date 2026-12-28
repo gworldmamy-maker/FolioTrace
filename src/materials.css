@@ -130,6 +130,36 @@
  box-shadow:inset 0 0 0 1px var(--line),var(--lift);
 }
 .shell .rail>button:not(.active):hover{background:color-mix(in srgb,var(--panel) 56%,transparent)!important}
+.shell .rail>button:not(.active,.accent,:hover,:focus-visible)>svg{color:var(--muted)}
+.shell .rail>button.active{position:relative}
+.shell .rail>button.active::before{
+ content:"";position:absolute;left:4px;width:3px;height:17px;border-radius:2px;background:currentColor;
+}
+.shell .rail .treeTitle{margin-top:14px;padding-top:13px;border-top:1px solid var(--line)}
+.shell .rail .projectTree :is(.currentLeaf,.filtering){background:var(--chosen);box-shadow:var(--lift)}
+.shell .rail .projectLeaf::before{
+ content:"";position:absolute;left:calc(31px + var(--indent));top:-1px;bottom:0;border-left:1px solid var(--edge);
+}
+.shell .rail .projectLeaf:last-child::before{bottom:50%;width:7px;border-bottom:1px solid var(--edge);border-bottom-left-radius:5px}
+.shell .rail .projectTree .projectLeaf.currentLeaf::after{left:calc(30px + var(--indent))}
+.shell>main>header .search{color:var(--muted);transition:color .15s,border-color .15s,background-color .15s}
+.shell>main>header .search:is(:hover,:focus-visible){color:var(--ink);border-color:var(--edge)}
+.shell>main>.projectHead .tabs>button.current svg{color:var(--accent);stroke-width:2}
+.shell>main>.projectHead .tabs>button:enabled:focus-visible{outline-offset:-2px}
+.shell>main>header button.primary:enabled:focus-visible{outline-offset:3px}
+.shell>main>.page>.heading select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.shell>main>.page>.section-title:has(+.cards,+.panel) svg{color:var(--accent)}
+.shell>main>.page>.section-title:has(+.cards,+.panel) small{
+ background:var(--sel);color:var(--accent);font-weight:600;
+}
+.shell .project .summary>.row:first-child button.quiet:not(.accent,:hover,:focus-visible){color:var(--muted)}
+.shell .project .summary>.row:first-child button.quiet:is(:hover,:focus-visible){color:var(--accent)}
+.shell .project:not(.list) .summary>.muted{margin:3px 0 14px}
+.shell .project:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.shell .project.list:focus-visible{outline-offset:-3px}
+.shell .project.list:focus-visible:first-child{border-top-left-radius:var(--corner);border-top-right-radius:var(--corner)}
+.shell .project.list:focus-visible:last-child{border-bottom-left-radius:var(--corner);border-bottom-right-radius:var(--corner)}
+.shell .recent:focus-within,.shell .project.list:focus-within{background-color:var(--hover)}
 .shell .project:not(.list),.shell .panel,.shell .preview{
  background:var(--sheen),var(--tile);
  border-radius:var(--corner);
@@ -197,11 +227,11 @@
 }
 .shell :is(.switch,.tabs)>button:focus:not(:focus-visible){outline:none}
 .shell :is(.switch,.tabs)>button:focus-visible{outline:2px solid var(--accent);outline-offset:-1px}
-.shell :is(.settingsTabs,.appearance .mode,.shelfSwitch,.viewSwitch){
+.shell :is(.settingsTabs,.appearance .mode,.shelfSwitch,.viewSwitch,.searchTypes){
  position:relative;isolation:isolate;--gap:2px;--count:4;
 }
 .shell .appearance .mode{--gap:3px;--count:3;border-radius:var(--group)}
-.shell :is(.settingsTabs,.appearance .mode,.shelfSwitch,.viewSwitch)::before{
+.shell :is(.settingsTabs,.appearance .mode,.shelfSwitch,.viewSwitch,.searchTypes)::before{
  content:"";position:absolute;pointer-events:none;inset:3px auto 3px 3px;
  width:calc((100% - 6px + var(--gap))/var(--count) - var(--gap));
  transform:translateX(calc(var(--slide-pos,var(--segment)) * (100% + var(--gap))));
@@ -210,10 +240,10 @@
  box-shadow:inset 0 0 0 1px var(--line),var(--lift);
  transition:transform .26s var(--spring);
 }
-.shell :is(.settingsTabs,.appearance .mode,.shelfSwitch,.viewSwitch)>button{position:relative}
+.shell :is(.settingsTabs,.appearance .mode,.shelfSwitch,.viewSwitch,.searchTypes)>button{position:relative}
 
 
-.shell :is(.settingsTabs,.shelfSwitch,.viewSwitch).switch>button.active{background:transparent!important;box-shadow:none}
+.shell :is(.settingsTabs,.shelfSwitch,.viewSwitch,.searchTypes).switch>button.active{background:transparent!important;box-shadow:none}
 /* The face and the highlights must both transmit the surface behind the control.
    Keep text at full opacity. Fall back to the solid actions for accessibility. */
 @media (not (prefers-reduced-transparency:reduce)) and (forced-colors:none) and (not (prefers-contrast:more)){
@@ -259,6 +289,13 @@
   background:radial-gradient(ellipse 38% 25% at 97% 105%,var(--wash),transparent),
    radial-gradient(ellipse 31% 26% at 7% 104%,var(--glow),transparent),var(--sheen),var(--sheet);
  }
+ /* Keep the drop-down glyph above the glass highlight on home filters. */
+ .shell.glass:not(.opaque)>main>.page>.heading select{
+  background-image:var(--select-arrow),var(--action-sheen);
+  background-size:5px 5px,5px 5px,100% 100%;
+  background-position:var(--select-arrow-pos),center;
+  background-repeat:no-repeat;
+ }
  .shell.glass:not(.opaque) .dialog:not(.preferences,.fileViewer,.looks) .body footer{
   background:var(--chrome);
  }
@@ -267,7 +304,7 @@
   &:hover:enabled{background-color:color-mix(in srgb,var(--button-bg) 90%,var(--solid))}
   &:active:enabled{box-shadow:var(--action-pressed)}
  }
- .shell.glass:not(.opaque) :is(.settingsTabs,.appearance .mode,.shelfSwitch,.viewSwitch)::before{
+ .shell.glass:not(.opaque) :is(.settingsTabs,.appearance .mode,.shelfSwitch,.viewSwitch,.searchTypes)::before{
   background:var(--action-sheen),var(--action-hover);
   box-shadow:var(--action-depth);
   backdrop-filter:var(--action-filter);

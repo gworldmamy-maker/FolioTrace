@@ -6,13 +6,14 @@ export function guide(b){
  const main=(b?.flows||[]).filter(f=>ids.has(f.from)&&ids.has(f.to))
  const dashed=b?.flows?.find(f=>f.pattern==='dash')
  return {
+  intent:b?.intent||'',
   stages:stages.map(({id,label,x,y,color})=>({id,label,x,y,color})),
   titleColor:b?.nodes[0].color||'#374151',stageColor:stages.find(s=>s.color)?.color||'#2563eb',
   spacing:mean(stages.slice(1).map((s,i)=>s.x-stages[i].x),1100),
   rise:mean(main.filter(f=>f.bend?.y<0).map(f=>-f.bend.y),400),
   transferColor:dashed?.color||'#d74949',
   shared:b?.nodes.filter(n=>incoming(n).length>1).map(n=>n.id)||[],
-  instructions:'先核实资料和事件，按研究阶段从左到右组织。独立标题置顶，阶段用上拱箭头连接。分支挂真实目录、文件或事件，同一资料可汇入多个来源。计算、输出用虚线，参数传递用实线，关系不明时留空。'
+  instructions:'参考图只提供视觉规则。按目标项目的真实资料、事件和决策组织，用分支表示归属，箭头表示已核实的流向。共用资料保留一个节点。阶段并列时传 sequence=false。'
  }
 }
 export function researchMap(b,q,reference,bind,uid){
@@ -65,11 +66,12 @@ export function researchMap(b,q,reference,bind,uid){
   if(i){
    const prev=q.stages[i-1].key
    x+=Math.max(720,Math.min(1800,style.spacing),(depth(prev)+(last?depth(s.key):0)+1)*step)
-   connect(prev,s.key,{label:'下一步',color:style.stageColor,bend:{x:0,y:-rise}})
+   if(q.sequence!==false&&!q.links?.some(l=>l.from===prev&&l.to===s.key))
+    connect(prev,s.key,{label:s.transition||'',color:style.stageColor,bend:{x:0,y:-rise}})
   }
   place(s.key,x,0,last?-1:1)
  }
- Object.assign(b.nodes[0],{x:x/2,y:-rise-165,color:style.titleColor})
+ Object.assign(b.nodes[0],{label:q.title||q.name,x:x/2,y:-rise-165,color:style.titleColor,mapRole:'title'})
  for(const {from,to,label,color,pattern,bend} of q.links||[]){
   const dashed=pattern?pattern==='dash':/输出|计算|导出/.test(label)
   connect(from,to,{label,color:color??(dashed?style.transferColor:style.stageColor),pattern:pattern??(dashed?'dash':'solid'),bend:bend===undefined?{x:0,y:90}:bend})

@@ -14,7 +14,7 @@ async function start(dir,fast=false){
  browser=await chromium.connectOverCDP('http://127.0.0.1:'+port)
  let ctx=browser.contexts()[0],page=ctx.pages()[0]||await ctx.waitForEvent('page',{timeout:6000})
  page.setDefaultTimeout(4200)
- page.on('pageerror',e=>{errors.push(e.message);console.error('pageerror',e.message)})
+ page.on('pageerror',e=>{errors.push(e.message);console.error('pageerror',e.stack||e.message)})
  page.on('console',m=>{if(m.type()==='error')console.error(m.text().slice(0,300))})
  if(fast)return page
  await sleep(1000);console.log(page.url(),(await page.locator('body').innerText()).slice(0,250))
@@ -49,6 +49,14 @@ async function testNative(){
  console.log('PASS native selection, estimate, scan, source preview, restart')
 }
 async function run(){
+ if(process.argv.includes('edge-pan'))return require('./edge-pan.cjs')({start,stop,sleep,out})
+ if(process.argv.includes('sketch'))return require('./sketch-ui.cjs')({start,stop,sleep,out})
+ if(process.argv.includes('quiet'))return require('./quiet.cjs')({start,stop,sleep,out})
+ if(process.argv.includes('drag-export'))return require('./drag-export-ui.cjs')({start,stop,sleep,out})
+ if(process.argv.includes('workbench'))return require('./workbench.cjs')({start,stop,sleep,out})
+ if(process.argv.includes('board-arrange'))return require('./board-arrange-ui.cjs')({start,stop,sleep,out})
+ if(process.argv.includes('file-history'))return require('./file-history.cjs')({start,stop,out})
+ if(process.argv.includes('search'))return require('./search-ui.cjs')({start,stop,sleep,out})
  if(process.argv.includes('controls'))return require('./layout.cjs')({start,stop,sleep,out,controls:true})
  if(process.argv.includes('layout'))return require('./layout.cjs')({start,stop,sleep,out})
  if(process.argv.includes('window'))return require('./window.cjs')({start,stop,db,sleep,out})
@@ -61,7 +69,7 @@ async function run(){
  if(process.argv.includes('direct'))return require('./direct.cjs')({start,stop,sleep,out})
  if(process.argv.includes('showcase'))return require('./showcase.cjs')({start,stop,sleep,out})
  if(process.argv.includes('detach'))return require('./detach-ui.cjs')({start,stop,sleep,out})
- if(process.argv.includes('scale'))return testScale()
+ if(process.argv.includes('scale'))return require('./scale.cjs')(testScale)
  if(process.argv.includes('native'))return testNative()
  if(process.argv.includes('flow'))return require('./flow.cjs')({start,stop,db,sleep,out})
  if(process.argv.includes('explorer'))return require('./explorer-ui.cjs')({start,stop,db,sleep,out})
@@ -106,7 +114,8 @@ async function run(){
  await treeRoot.dragTo(page.locator('.stagebox'),{targetPosition:{x:stageBoxBefore.width*.72,y:stageBoxBefore.height*.3}})
  await page.locator('.node').filter({hasText:'工程样例'}).waitFor()
  assert.equal(await page.locator('.node').count(),nodeCountBeforeFolder+1)
- await page.locator('.node').filter({hasText:'工程样例'}).dblclick()
+ await page.locator('.node').filter({hasText:'工程样例'}).click({button:'right'})
+ await page.getByRole('menuitem',{name:'在目录树中展开'}).click()
  await page.getByPlaceholder('搜索目录、文件或事件').fill('plot_case.m')
  await page.locator('.dirRow').filter({hasText:'plot_case.m'}).waitFor()
  const childRow=page.locator('.shelf [data-dir] .dirName').filter({hasText:'仿真'}).first()
@@ -178,14 +187,13 @@ async function run(){
  await click('记录事件');await page.getByPlaceholder('事件标题，例如第二轮汇报').fill('测试汇报');await click('保存事件')
  await page.getByText('测试汇报').first().waitFor();console.log('PASS project and event')
  await stop()
- return testScale()
 }
-async function testScale(){
+async function testScale(scaleDb){
  let page
  const click=async(s)=>page.getByText(s,{exact:true}).first().click()
- if(fs.existsSync('tests/scale.txt')){
+ try{
  let startTime=Date.now()
- page=await start(fs.readFileSync('tests/scale.txt','utf8'));page.setDefaultTimeout(18000)
+ page=await start(scaleDb);page.setDefaultTimeout(18000)
  await page.locator('.project').first().click();await page.locator('.tabs').getByText('资料',{exact:true}).click();await page.locator('.fileline').first().waitFor()
  console.log('50k displayed including startup and test delay',Date.now()-startTime)
  await page.locator('.fileHead input').first().check()
@@ -209,6 +217,6 @@ async function testScale(){
  await page.locator('.bar button[title="缩小"]').click()
  await page.locator('.tabs').getByText('资料',{exact:true}).click()
  console.log('PASS 50k search, 300 nodes and zoom')
- }
+ }finally{await stop()}
 }
 run().then(()=>assert.deepEqual(errors,[])).catch(e=>{console.error(e);process.exitCode=1}).finally(stop)

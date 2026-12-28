@@ -30,6 +30,7 @@ export async function boardScreenshot(stage,boardId,q){
  backdrop.style.cssText='position:absolute;inset:0;width:100%;height:100%;display:block'
  copy.style.cssText='left:0;top:0;transform-origin:0 0;transform:matrix('+[zoom,0,0,zoom,-x*zoom,-y*zoom].join(',')+')'
  copy.querySelectorAll('.sizeHandle,.flow-port,.sizeHint,.endpoint-handle').forEach(el=>el.remove())
+ if(q.draft)copy.querySelectorAll('.node.chosen').forEach(el=>el.classList.remove('chosen'))
  const style=document.createElement('style')
  style.textContent=Array.from(document.styleSheets,s=>Array.from(s.cssRules,r=>r.cssText).join('\n')).join('\n')+'\n*{transition:none!important;animation:none!important}'
  root.append(style,backdrop);backdrop.append(copy)

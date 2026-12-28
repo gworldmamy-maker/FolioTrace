@@ -36,10 +36,21 @@
 | 窗口与状态 | status、state、ui、interact、navigate、activity |
 | 项目与分类 | list_projects、project、category、create_project、update_project、purge_project |
 | 资料 | files、folders、read_sources、preview、bind、unbind、scan、group、update_files、reference、relation、disk |
+| 项目整理 | project_brief、board_sketch、save_sketch、board_audit |
 | 画布 | board、canvas、node、flow、branch、board_action、board_screenshot、research_map |
 | 历程与留存 | event、snapshot、delivery、backup、library、move_library |
 
-## 参考一张已有画布绘图
+## 自主整理项目
+
+让 Agent 围绕目标选择范围、取舍、关系和布局。比如「这几个试验结论为什么不一致？请核对记录，试几种能看清分歧的组织方式，先给我看草稿。」也可以只给项目名称，交给 Agent 找出值得整理的问题。
+
+- project_brief 提供抽样线索。继续查 files、project 及 read_sources 等工具核实内容，不能单凭名称、顺序、目录位置推定依赖或因果。
+- board_sketch 只在内存预演。每个节点自行指定 key、中心 x/y 和名称或真实引用。无需层级，只有明确的归属关系才用 branch。有方向的关系用 flow。caption 可写证据位置和疑点，intent 说明这张图要解释什么。没有默认的流程顺序、主题数和配色。
+- 工具返回实图、元素 ID、实测尺寸和 audit。用相同 draft_id 试不同结构，或只传变动的 key 和字段。omit_nodes 连同相关旧线一并移除，omit_links 仅移除连线。每次成功都返回新的 draft_id。最近 8 份草稿保存在当前应用内存中，断开直接控制或退出后清空。
+- 看实际 PNG，判断重点是否突出、字是否清楚、箭头是否准确、颜色是否有含义。board_audit 可检查已有图。未打开的图使用估算尺寸，曲线与文字遮挡检查有误差。按需用 board_screenshot 查看局部。自动检查无法证明内容正确。
+- 仅在需要落图时用 save_sketch 保存为新专题图，不覆盖旧图。来源索引变化时应重读相关材料并再次预演。MCP 客户端和所连接的模型可能收到所读取的资料内容，请根据项目保密要求选择客户端。
+
+## 按用户指定的研究阶段绘图
 
 可以直接对 Agent 说「参考观测站总图，在新项目里画一张从采样到分析再到报告的研究图。同一份材料只挂一次，标出计算、参数传递和输出。」
 

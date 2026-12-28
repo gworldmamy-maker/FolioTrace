@@ -45,7 +45,7 @@ module.exports=async({start,db,sleep,out})=>{
   assert.equal(await count(),before-3)
   await clean();await shot('current-files')
   await el('button[title="重新扫描"]').click()
-  await el('.toast').filter({hasText:'刷新完成'}).waitFor()
+  await el('.statusLine [role=status]').filter({hasText:'刷新完成'}).waitFor()
   assert.equal(await el('.dialog').count(),0)
   await clean()
   await el('.folders>button').filter({hasText:'已固定'}).click()

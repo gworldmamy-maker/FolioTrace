@@ -1,3 +1,5 @@
+import {composeSketch} from './sketch.mjs'
+import {projectBrief,boardReview} from './projectBrief.mjs'
 import {guide,researchMap} from './researchMap.mjs'
 import {directoryIndex} from './directoryIndex.mjs'
 import {board,create,appendRoots,uid,call,today,base} from './lib'
@@ -50,7 +52,7 @@ export async function operate(key,q,ctx){
   }
   return list
  }
- const read=['library','list_projects','project','files','folders','read_sources','board']
+ const read=['library','list_projects','project','files','folders','read_sources','board','project_brief','board_sketch','board_audit']
  if(!read.includes(key)&&modal)throw Error('当前打开了'+modal+'，请先使用 ui 和 interact 处理窗口')
  if(p?.removed&&!['purge_project','update_project','project'].includes(key))throw Error('请先恢复已移除的项目')
  switch(key){
@@ -64,11 +66,25 @@ export async function operate(key,q,ctx){
  case 'folders':return slice(p.roots.filter(r=>r.folder&&(!q.root_id||q.root_id===r.id)).flatMap(r=>['',...(directories[r.id]||[])].filter(x=>matches(x,q)).map(relative=>({root_id:r.id,root:r.p,relative}))),q)
  case 'files':return slice(pf.filter(a=>a.hidden===Number(!!q.hidden)&&(!q.root_id||a.root===q.root_id)&&(!q.group||a.groups?.includes(q.group))&&(!q.issues||a.status)&&matches([a.rel,a.name,a.tags,a.alias,a.note].join(' '),q)).map(a=>({id:a.id,name:a.name,alias:a.alias,note:a.note,tags:a.tags,groups:a.groups,root_id:a.root,relative:a.rel,pinned:!!a.pin,public:data.public.includes(a.id),size:a.size,status:a.status})),q)
  case 'read_sources':return call('agentRead',p.id,q.file_ids,q.offset,q.max_chars)
+ case 'project_brief':return projectBrief(p,pf,versions,data.edges,q)
+ case 'board_audit':{
+  const b=getBoard()
+  const loaded=ctx.currentReview?.(p.id,b.id)
+  if(loaded)return loaded
+  const validFiles=new Set(pf.filter(f=>!f.hidden&&(!f.status||f.ver)).map(f=>f.id))
+  const validEvents=new Set(p.events.filter(e=>!e.removed).map(e=>e.id))
+  return {board_id:b.id,measurement:'estimated',...boardReview(b,undefined,{available:n=>{
+   if(n.file)return validFiles.has(n.file)
+   if(n.event)return validEvents.has(n.event)
+   index??=directoryIndex(p.roots,pf.filter(f=>!f.hidden),directories)
+   return index.folders.has(n.dir+':'+(n.prefix||''))
+  }})}
+ }
  case 'board':{
   const b=getBoard()
   if(q.section==='guide')return guide(b)
   const list=q.section==='branches'?b.nodes.flatMap(n=>incoming(n).map(e=>({from:e.from,to:n.id,...e.branch,bend:b.bends?.[e.key]}))):q.section==='relations'?relations(b):q.section==='flows'?b.flows||[]:b.nodes
-  return {...slice(list,q),board_id:b.id,name:b.name}
+  return {...slice(list,q),board_id:b.id,name:b.name,intent:b.intent}
  }
  case 'library':return call('libraryInfo')
  case 'move_library':return ctx.task('正在迁移资料库','agentMoveLibrary',token,q.directory)
@@ -76,6 +92,44 @@ export async function operate(key,q,ctx){
   await call('purgeProject',p.id);await refresh();await show('',0,'');return {removed:p.id}
  }
  case 'board_action':return ctx.boardAction(p.id,getBoard().id,q)
+ case 'board_sketch':
+ case 'save_sketch':{
+  const {book}=ctx
+  const prior=q.draft_id?book.get(q):undefined
+  const stamp=item=>{
+   if(item.file_id){
+    const f=file(item.file_id)
+    return JSON.stringify([f.name,f.alias,f.root,f.rel,f.size,f.mtime,f.ver,f.note,f.status])
+   }
+   if(item.event_id)return JSON.stringify(by(p.events,item.event_id))
+   if(item.root_id)return JSON.stringify(by(p.roots,item.root_id))
+  }
+  const binding=item=>{
+   if(item.event_id&&by(p.events,item.event_id).removed)throw Error('关联事件已移除')
+   if(item.file_id&&file(item.file_id).status&&!file(item.file_id).ver)throw Error('关联原件不可用，请核对来源')
+   return bind(item)
+  }
+  if(key==='board_sketch'){
+   const draft=composeSketch(q,prior,binding,uid)
+   draft.sources=new Map(Array.from(draft.nodes,([k,item])=>[k,stamp(item)]))
+   const preview=await ctx.renderSketch(p,draft.b,q.max_size)
+   const draft_id=uid()
+   book.keep(draft_id,draft)
+   return {...preview,draft_id,name:draft.name,intent:draft.intent,ids:draft.ids,wires:draft.wires}
+  }
+  const b=prior.b
+  if(p.boards.some(other=>other.id===b.id||other.name===b.name))throw Error('画布已存在，请核对或更改草稿名称')
+  const assigned=new Map(b.nodes.map(n=>[n.id,n]))
+  for(const [k,item] of prior.nodes){
+   const props=binding(item),n=assigned.get(prior.ids[k])
+   if(props.label!==n.label||stamp(item)!==prior.sources.get(k))throw Error('节点 '+k+' 关联的来源已变化，请核对并再次预演')
+  }
+  p.boards.push(b)
+  await commit()
+  book.remove(q.draft_id)
+  await open(2,'',b.id)
+  return {board_id:b.id,name:b.name,root_id:b.nodes[0].id,ids:prior.ids,wires:prior.wires}
+ }
  case 'research_map':{
   if(p.boards.some(b=>b.name===q.name))throw Error('画布重名')
   const ref=q.reference&&by(by(data.projects,q.reference.project_id).boards,q.reference.board_id)

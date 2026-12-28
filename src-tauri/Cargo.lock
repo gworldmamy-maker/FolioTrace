@@ -4531,7 +4531,7 @@ dependencies = [
 
 [[package]]
 name = "foliotrace"
-version = "1.9.2"
+version = "1.14.1"
 dependencies = [
  "image",
  "rfd",
@@ -4540,6 +4540,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-single-instance",
  "windows",
+ "windows-core",
 ]
 
 [[package]]

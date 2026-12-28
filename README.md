@@ -2,7 +2,7 @@
 
 **把本地文件、项目历程和交付版本放在一起。** FolioTrace 是一款 Windows 桌面应用。关联已有文件夹，就能在原有目录上整理资料、画流程图、记录关键决策，回看某次汇报用过的文件。
 
-[下载 Windows x64 安装版](https://github.com/gworldmamy-maker/FolioTrace/releases/download/v1.9.2/FolioTrace-1.9.2-setup.exe) · [下载免安装版](https://github.com/gworldmamy-maker/FolioTrace/releases/download/v1.9.2/FolioTrace-1.9.2-windows-x64.zip) · [最新发布](https://github.com/gworldmamy-maker/FolioTrace/releases/latest) · [使用指南](docs/使用指南.md) · [接入 AI Agent](docs/Agent接入.md)
+[下载 Windows x64 安装版](https://github.com/gworldmamy-maker/FolioTrace/releases/download/v1.14.1/FolioTrace-1.14.1-setup.exe) · [下载免安装版](https://github.com/gworldmamy-maker/FolioTrace/releases/download/v1.14.1/FolioTrace-1.14.1-windows-x64.zip) · [最新发布](https://github.com/gworldmamy-maker/FolioTrace/releases/latest) · [使用指南](docs/使用指南.md) · [接入 AI Agent](docs/Agent接入.md)
 
 ![项目首页，可按分类展开项目，查看置顶项目、当前阶段与最近进展](docs/images/projects.png)
 
@@ -20,19 +20,25 @@
 
 在目录树中展开「原始数据」，按月份查找采样记录。可预览 Markdown、文本和常用 Office 文档。将外部文件拖到目标文件夹会复制到磁盘，移动、重命名和移到回收站也会作用于真实文件。只想归类时，可以使用分组。
 
+在资料页按 Ctrl+L 输入项目路径，用 Tab 补全。按住 Ctrl 或 Shift 可同时选中文件和文件夹，也可以从空白处拖动框选。把所选原件拖出窗口，放到 Windows 资源管理器中即可复制。项目内拖动时留意指针旁的提示，同卷移动需要确认，按住 Ctrl 可以复制。详见[资源管理器操作](docs/使用指南.md#资源管理器操作)。
+
 双击画布里的文件夹节点，可直接跳到资料页的对应位置。右键单击资料页目录树、列表或缩略图中的文件夹，选择「在文件夹中定位」，即可在 Windows 资源管理器中选中它。
 
 ![项目资料页，左侧展开文件夹，右侧查看文件和修改日期](docs/images/files.png)
 
 ### 把文件连成一张图
 
-可以让 Agent 参考一张已有画布，按研究阶段串起数据、分析和交付成果。同一份文件可以连接多个来源。也可以从目录树拖入文件夹、文件或事件，每次只添加所选节点。用连线标出数据、脚本与成果之间的关系，拖动线条调整弯曲或改接端点。单独删除节点会保留流程线和分支线，拖入新节点即可接回。左键框选节点和连线，中键平移，双击文件节点预览。
+可以让 Agent 根据项目资料自行组织画布，也可以指定一张已有画布作为参考。同一份文件可以连接多个来源。也可以从目录树拖入文件夹、文件或事件，每次只添加所选节点。用连线标出数据、脚本与成果之间的关系，拖动线条调整弯曲或改接端点。单独删除节点会保留流程线和分支线，拖入新节点即可接回。左键框选节点和连线，中键平移，双击文件节点预览。
+
+连线时把鼠标停在画布边缘，视图会自动平移。鼠标越过窗口边缘后，预览箭头仍保持可见，回到画布即可接上目标节点。「画布检查」能定位连线交叉、文字遮挡和节点重叠。按 Shift+1 看全图，Shift+2 聚焦所选。
 
 ![项目画布将观测计划、原始数据、分析脚本和成果报告关联到具体文件](docs/images/canvas.png)
 
 ### 让 Agent 看图调整
 
-在「设置 → AI 与 MCP」开启直接控制。支持图片的 Agent 可通过 `foliotrace_board_screenshot` 获取当前视野、全图或局部，检查箭头、节点间距和文字遮挡，再直接调整。下图是 MCP 从示例项目返回的实际截图。
+在「设置 → AI 与 MCP」开启直接控制，选择项目后点击「复制整理任务」，发给已连接的 Agent。可以写下想弄清的问题，也可以让 Agent 自行判断。Agent 可通过 `foliotrace_project_brief` 查找资料线索，核对正文、版本和事件，再用 `foliotrace_board_sketch` 预演不同构图。选定的草稿可通过 `foliotrace_save_sketch` 保存为新专题图。
+
+支持图片的 Agent 可通过 `foliotrace_board_screenshot` 获取当前视野、全图或局部，检查箭头、节点间距和文字遮挡，再直接调整。下图是 MCP 从示例项目返回的实际截图。
 
 ![水质监测示例的采样、分析与报告阶段，以及共享文件和输出关系](docs/images/research-map.png)
 

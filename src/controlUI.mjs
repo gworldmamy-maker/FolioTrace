@@ -5,7 +5,7 @@ function visible(el){
  return el?.isConnected&&!el.closest('[inert],[data-agent-lock],details:not([open]) > :not(summary)')&&el.getClientRects().length&&getComputedStyle(el).visibility!=='hidden'
 }
 function label(el){
- return (el.getAttribute('aria-label')||el.title||el.placeholder||el.labels?.[0]?.innerText||el.innerText||el.getAttribute('data-node')||el.closest('label')?.innerText||el.tagName).trim().replace(/\s+/g,' ').slice(0,180)
+ return (el.getAttribute('aria-label')||(el.matches('button[data-quick-save]')&&el.innerText)||el.title||el.placeholder||el.labels?.[0]?.innerText||el.innerText||el.getAttribute('data-node')||el.closest('label')?.innerText||el.tagName).trim().replace(/\s+/g,' ').slice(0,180)
 }
 export function inspectUI(q){
  const root=document.querySelector('.commandMenu')||document.querySelector('.dialog')||document.querySelector('.shell')
@@ -43,7 +43,7 @@ export async function interact(q){
  if(action==='key'){
   if(!q.value)throw Error('缺少按键')
   if(q.ref)el.focus()
-  const key=q.value,code=key===' '?'Space':key.length===1?'Key'+key.toUpperCase():key
+  const key=q.value,code=key===' '?'Space':/^[0-9]$/.test(key)?'Digit'+key:key.length===1?'Key'+key.toUpperCase():key
   const ok=el.dispatchEvent(new KeyboardEvent('keydown',{...opts,key,code}))
   if(ok&&(key==='Enter'||key===' ')&&el.matches('button,summary'))el.click()
   el.dispatchEvent(new KeyboardEvent('keyup',{...opts,key,code}))

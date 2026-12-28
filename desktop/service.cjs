@@ -1,5 +1,5 @@
 const fs=require('fs'),f=fs.promises,path=require('path')
-const {Catalog,safe,inside,copy,uid,clean}=require('./catalog.cjs')
+const {Catalog,safe,inside,copy,uid,clean,meta}=require('./catalog.cjs')
 const imports=require('./imports.cjs')
 const explorer=require('./explorer.cjs')
 const moves=require('./moves.cjs')
@@ -123,8 +123,21 @@ function testAgent(){
  })
 }
 
-function inProject(pid,p){
- return !inside(p,lib.base)&&lib.project(pid).roots.some(r=>r.folder&&inside(p,r.p)&&path.relative(r.p,p)!=='')
+function inProject(pid,p,cut){
+ return typeof p==='string'&&!inside(p,lib.base)&&lib.project(pid).roots.some(r=>
+  r.folder?inside(p,r.p)&&path.relative(r.p,p)!=='':!cut&&path.relative(r.p,p)==='')
+}
+// CF_HDROP carries paths only. A different folder can legitimately be created
+// under the same name while the user is choosing or confirming a destination.
+let writtenCut,pendingCut
+function samePaths(items,paths){
+ return items&&Array.isArray(paths)&&items.length===paths.length&&items.every((item,i)=>item.p===paths[i])
+}
+async function verifyCut(items){
+ for(const item of items){
+  const stat=await safe(item.p)
+  if(item.fid!==meta(stat).fid||item.folder!==stat.isDirectory())throw Error('剪切后原件已变化，请重新选择')
+ }
 }
 let chosenLocation
 function destination(parent){
@@ -155,30 +168,39 @@ const actions={
    try{await updates.install(()=>!job);live.stop();native('exitForUpdate')}
    catch(e){updating=false;throw e}
  },
- operate:(pid,op,sources,root,prefix,name)=>task(()=>explorer.operate(lib,pid,op,sources,root,prefix,name,native)),
+ operate:(pid,op,sources,root,prefix,name)=>task(async()=>{
+  const cut=pendingCut
+  pendingCut=null
+  if(op==='move'&&cut?.pid===pid&&samePaths(cut.items,sources))await verifyCut(cut.items)
+  return explorer.operate(lib,pid,op,sources,root,prefix,name,native)
+ }),
  dragOut:async(pid,paths)=>{
-   const pr=lib.project(pid)
-   if(pr.removed||!Array.isArray(paths)||!paths.length||paths.length>500)throw Error('请选择 1 至 500 项原件')
-   for(const p of paths){
-     if(typeof p!=='string'||!path.isAbsolute(p)||path.resolve(p)!==p||inside(p,lib.base)||inside(lib.base,p)||
-       !(inProject(pid,p)||pr.roots.some(r=>!r.folder&&r.p===p)))throw Error('请从当前项目拖出文件或子目录')
-   }
-   await Promise.all(paths.map(p=>safe(p)))
-   const result=await native('dragOut',{paths})
+   const items=await explorer.transferSources(lib,pid,paths)
+   const result=await native('dragOut',{paths:items.map(item=>item.p)})
    if(result?.error)throw Error(result.error)
    return result===true
  },
  clipWrite:async(pid,paths,cut)=>{
- if(!Array.isArray(paths)||!paths.length||paths.some(p=>!inProject(pid,p)))throw Error('请选择项目文件夹内的原件')
- for(const p of paths)await safe(p)
- const result=await native('clipboardWrite',{paths,cut})
+ const items=await explorer.transferSources(lib,pid,paths,{cut})
+ const result=await native('clipboardWrite',{paths:items.map(item=>item.p),cut})
  if(result!==true)throw Error(result?.error||'剪贴板暂不可用')
+ writtenCut=cut?items:null
+ pendingCut=null
  },
  clipRead:async pid=>{
+ pendingCut=null
  const result=await native('clipboardRead')
  if(!result?.paths?.length)throw Error(result?.error||'请先复制文件或文件夹')
- const entries=await select(result.paths)
- return {entries,cut:result.cut,internal:entries.every(x=>inProject(pid,x.p))}
+ if(!result.cut||!samePaths(writtenCut,result.paths))writtenCut=null
+ if(writtenCut)await verifyCut(writtenCut)
+ const internal=result.paths.every(p=>inProject(pid,p,result.cut))
+ if(internal&&result.cut){
+  const items=await explorer.transferSources(lib,pid,result.paths,{cut:true})
+  pendingCut={pid,items}
+  return {entries:items.map(({p,folder})=>({id:uid(),p,folder})),cut:true,internal}
+ }
+ const entries=internal?await lib.inspect(result.paths):await select(result.paths)
+ return {entries,cut:result.cut,internal}
  },
  watch:pid=>live.start(pid),
  purgeProject:pid=>task(()=>require('./purge.cjs').purgeProject(lib,pid)),
@@ -193,6 +215,7 @@ const actions={
   return result
  },
  planImport:(pid,root,prefix,sources)=>task(j=>imports.plan(lib,pid,root,prefix,sources,selected,j,report)),
+ planCopy:(pid,root,prefix,paths)=>task(j=>imports.planCopy(lib,pid,root,prefix,paths,j,report)),
  importFiles:token=>task(j=>imports.commit(lib,token,j,report,native)),
  makeFolder:(...args)=>task(()=>moves.createFolder(lib,...args)),
  showFolder:async(pid,root,prefix)=>{

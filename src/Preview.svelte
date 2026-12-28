@@ -3,6 +3,8 @@
  import {call,size,ext} from './lib'
  import Icon from './Icon.svelte'
  import FileIcon from './FileIcon.svelte'
+ import PicturePreview from './PicturePreview.svelte'
+ import {findInPreview} from './previewFind.mjs'
  export let file,ver='',thumb=false
  let data,encoding='utf-8',page=1,real=false,canvas,pdf,err='',seq=0,draw
  let rendering=0,paintError='',retry=0,scroller,loading
@@ -10,7 +12,8 @@
  async function nativePreview(){
  if(opening)return
  opening=true;nativeError=''
- try{await call('nativeOffice',file.id)}catch(e){nativeError=e.message}finally{opening=false}
+ const n=seq
+ try{await call('nativeOffice',file.id)}catch(e){if(n===seq)nativeError=e.message}finally{opening=false}
  }
  $: office=data?.office
  $: current=office?.pages?.[page-1]
@@ -23,48 +26,96 @@
   loading=null
   pdf=null
  }
- let pane,hitCount=0,hitIndex=0,matches=[]
+ let pane,hitCount=0,hitIndex=0,matches=[],more=false,findSeq=0
+ let searching=false,query='',findBox,findButton,hitName
+ $: searchable=!thumb&&(!!office||data?.text!==undefined)
+ function delayedHint(node){
+  const timer=setTimeout(()=>node.hidden=false,180)
+  return {destroy:()=>clearTimeout(timer)}
+ }
+ async function openFind(){
+  const selected=window.getSelection()
+  if(selected&&!selected.isCollapsed&&pane.querySelector('.rendered')?.contains(selected.anchorNode)
+    &&pane.querySelector('.rendered')?.contains(selected.focusNode))query=selected.toString().trim().slice(0,256)
+  searching=true
+  await tick()
+  findBox?.focus();findBox?.select()
+ }
+ function closeFind(){
+  searching=false
+  findButton?.focus({preventScroll:true})
+ }
+ function previewKeys(node){
+  const key=e=>{
+   if(e.isComposing||e.keyCode===229||e.defaultPrevented)return
+   const dialog=document.querySelector('.dialog')
+   if(dialog?!dialog.contains(node):!node.contains(e.target))return
+   const pages=pdf?.numPages||(office?.type==='slides'?office.pages?.length:0)
+   if(pages>1&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey&&
+    (e.key==='ArrowLeft'||e.key==='ArrowRight')&&!e.target.closest?.('input,select,textarea,[contenteditable]')&&
+    window.getSelection()?.isCollapsed&&!e.repeat){
+    page=Math.max(1,Math.min(pages,page+(e.key==='ArrowRight'?1:-1)))
+   }
+   else if(!searchable)return
+   else if((e.ctrlKey||e.metaKey)&&!e.altKey&&e.key.toLowerCase()==='f')openFind()
+   else if(searching&&e.key==='Escape')closeFind()
+   else if(searching&&(e.key==='F3'||(e.key==='Enter'&&e.target===findBox)))showHit(hitIndex+(e.shiftKey?-1:1))
+   else return
+   e.preventDefault();e.stopPropagation()
+  }
+  document.addEventListener('keydown',key,true)
+  return {destroy:()=>document.removeEventListener('keydown',key,true)}
+ }
  function clearHits(){
-  if(matches.length)globalThis.CSS?.highlights?.delete('folio-citation')
-  matches=[];hitCount=0;hitIndex=0
+  findSeq++
+  if(matches.length){
+   globalThis.CSS?.highlights?.delete(hitName)
+   globalThis.CSS?.highlights?.delete(hitName+'-all')
+  }
+  matches=[];hitCount=0;hitIndex=0;more=false
  }
  function showHit(index){
   if(!matches.length)return
   hitIndex=(index+matches.length)%matches.length
-  const hit=matches[hitIndex],box=hit.getBoundingClientRect(),area=pane.querySelector('.rendered')
-  if(globalThis.CSS?.highlights)CSS.highlights.set('folio-citation',new Highlight(hit))
-  const bounds=area.getBoundingClientRect()
+  const hit=matches[hitIndex],area=pane.querySelector('.rendered')
+  if(globalThis.CSS?.highlights){
+   const active=new Highlight(hit)
+   active.priority=1
+   CSS.highlights.set(hitName,active)
+  }
+  const code=hit.startContainer.parentElement.closest('pre')
+  if(code&&code!==area){
+   const box=hit.getBoundingClientRect(),bounds=code.getBoundingClientRect()
+   code.scrollTop+=box.top-bounds.top-code.clientHeight*.32
+   if(box.right>bounds.right||box.left<bounds.left)code.scrollLeft+=box.left-bounds.left-15
+  }
+  const box=hit.getBoundingClientRect(),bounds=area.getBoundingClientRect()
   area.scrollTop+=box.top-bounds.top-area.clientHeight*.32
   if(box.right>bounds.right||box.left<bounds.left)area.scrollLeft+=box.left-bounds.left-35
  }
- async function locate(quote,res,num,mode){
+ async function locate(quote,res){
   clearHits()
-  if(!quote||!res)return
+  const key=quote?.trim()
+  if(!key||!res)return
+  const n=findSeq
   await tick()
-  if(res!==data||mode!==raw||num!==page)return
+  if(n!==findSeq)return
   const area=pane?.querySelector('.rendered')
   if(!area)return
-  const walk=document.createTreeWalker(area,NodeFilter.SHOW_TEXT)
-  const key=quote.trim().toLowerCase()
-  if(!key)return
-  let node
-  while((node=walk.nextNode())&&matches.length<100){
-   const value=node.data.toLowerCase()
-   let start=0,pos
-   while(matches.length<100&&(pos=value.indexOf(key,start))>=0){
-    start=pos+key.length
-    if(start>node.length)break
-    const range=new Range()
-    range.setStart(node,pos);range.setEnd(node,start)
-    matches.push(range)
-   }
-  }
+  const result=findInPreview(area,key)
+  hitName=pane.closest('.inspector')?'folio-inspector':'folio-citation'
+  matches=result.matches;more=result.more
   hitCount=matches.length
+  if(searching&&hitCount>1&&globalThis.CSS?.highlights)CSS.highlights.set(hitName+'-all',new Highlight(...matches))
   showHit(0)
  }
- $: locate(file.citation,data,page,raw)
+ // A catalogue refresh replaces every file object. Depend on the source values
+ // so a change elsewhere cannot reset the current hit, page or image zoom.
+ $: ({id:sourceId,p:sourcePath,name:sourceName,status:sourceStatus,mtime:modified,size:bytes,citation}=file)
+ $: locate(searching?query:citation,data,page,raw)
  onDestroy(()=>{seq++;clearHits();release()})
  async function load(id,v,enc){
+  searching=false;query=''
   let n=++seq;release();data=null;err='';paintError='';page=1;real=false;raw=false;nativeError=''
   try {
    if(!v&&(file.status==='失联'||file.status==='离线')){
@@ -117,50 +168,62 @@
    draw=p.render({canvas:surface,viewport});await draw.promise
   }catch(e){if(rendering===token&&e.name!=='RenderingCancelledException')paintError='第 '+num+' 页无法显示，请重试或切换页码。'}
  }
- $: load(file.id,ver,encoding,retry)
+ $: load(sourceId,ver,encoding,retry,sourcePath,sourceName,sourceStatus,modified,bytes,thumb)
  $: if(pdf&&canvas)paint(pdf,page,canvas)
 </script>
 {#if thumb}
  {#if data?.url}<img src={data.url} alt="" style="max-height:78px;max-width:96%"/>{:else}<FileIcon name={file.name} size={34}/>{/if}
 {:else}
-<div class="preview" bind:this={pane}>
-{#if file.citation&&data}
+<div class="preview" tabindex="-1" bind:this={pane} use:previewKeys>
+{#if searching&&searchable}
+ <div class="findBar" role="search">
+  <input bind:this={findBox} value={query} oninput={e=>{if(!e.isComposing)query=e.currentTarget.value}}
+   oncompositionend={e=>query=e.currentTarget.value} maxlength="256" aria-label="在当前预览中查找"
+   placeholder={current?'查找当前页':'查找预览内容'} autocomplete="off" spellcheck="false"/>
+  <small aria-live="polite">{query.trim()?(hitCount?(hitIndex+1)+' / '+hitCount+(more?'+':''):'无匹配'):''}</small>
+  <button class="quiet" title="上一处 (Shift+Enter)" disabled={hitCount<2} onclick={()=>showHit(hitIndex-1)}><Icon name="ArrowUp" size={15}/></button>
+  <button class="quiet" title="下一处 (Enter)" disabled={hitCount<2} onclick={()=>showHit(hitIndex+1)}><Icon name="ArrowDown" size={15}/></button>
+  <button class="quiet" title="关闭查找 (Esc)" onclick={closeFind}><Icon name="X" size={15}/></button>
+ </div>
+{:else if file.citation&&data}
  <div class="citation">
  <Icon name="Search" size={14}/><span title={file.citation}>{file.citation}</span>
- {#if hitCount}<small>{hitIndex+1} / {hitCount}</small>
+ {#if hitCount}<small>{hitIndex+1} / {hitCount}{more?'+':''}</small>
  {#if hitCount>1}
  <button class="quiet" title="上一处引用" onclick={()=>showHit(hitIndex-1)}><Icon name="ChevronLeft"/></button>
  <button class="quiet" title="下一处引用" onclick={()=>showHit(hitIndex+1)}><Icon name="ChevronRight"/></button>
  {/if}
- {:else}<small>当前预览未匹配，请核对原文</small>{/if}
+ {:else}<small>{current?'本页未匹配':'预览未匹配'}</small>{/if}
  </div>
 {/if}
 {#if office||canOpenOffice}
  <div class="officeTools">
   {#if office}
-   <small>简易预览 · {office.type==='sheets'?'单元格值':'文字内容'}{office.partial?' · 已截取部分内容':''}</small>
+   <small>{office.type==='sheets'?'单元格值':'文字预览'}{office.partial?' · 已截取':''}</small>
    {#if current}
     <div class="row paging">
-     <button title="上一项" disabled={page<=1} onclick={()=>page--}><Icon name="ChevronLeft"/></button>
+     <button title="上一项" aria-keyshortcuts={office.type==='slides'?'ArrowLeft':undefined} disabled={page<=1} onclick={()=>page--}><Icon name="ChevronLeft"/></button>
      <select aria-label={office.type==='slides'?'选择幻灯片':'选择工作表'} bind:value={page}>
       {#each office.pages as item,i}<option value={i+1}>{item.name}</option>{/each}
      </select>
      <small class="pageNumber" aria-live="polite">{page} / {office.pages.length}</small>
-     <button title="下一项" disabled={page>=office.pages.length} onclick={()=>page++}><Icon name="ChevronRight"/></button>
+     <button title="下一项" aria-keyshortcuts={office.type==='slides'?'ArrowRight':undefined} disabled={page>=office.pages.length} onclick={()=>page++}><Icon name="ChevronRight"/></button>
     </div>
-   {:else}<small>Word · 只读</small>{/if}
+   {/if}
   {/if}
+  <div class="row officeActions">
+  {#if office}{@render findControl()}{/if}
   {#if canOpenOffice}
    <button class="quiet accent" title="使用本机 Office 插件在独立窗口预览原件" disabled={opening} onclick={nativePreview}><Icon name="ExternalLink" size={15}/>Office 原版预览</button>
   {/if}
+  </div>
  </div>
  {#if nativeError}<small class="warn">{nativeError}</small>{/if}
 {/if}
 {#if err}<div class="warn">{err}</div><button onclick={()=>retry++}>重试</button>
-{:else if !data}<small>正在读取…</small>
+{:else if !data}<small hidden use:delayedHint>正在读取…</small>
 {:else if data.url}
- <div class="scroll"><img src={data.url} alt={file.name} class:real onclick={()=>real=!real}/></div>
- <button class="quiet" onclick={()=>real=!real}>{data.width} × {data.height}　{real?'适应窗口':'原始尺寸'}</button>
+ <PicturePreview {data} name={file.name}/>
 {:else if office}
  {#key page}
  {#if office.type==='sheets'}
@@ -181,30 +244,40 @@
  {/key}
 {:else if data.text!==undefined}
  <div class="row paging">
- {#if data.markdown}<button class="quiet" onclick={()=>raw=!raw}>{raw?'渲染预览':'查看源码'}</button>{:else}<small>只读</small>{/if}
+ {#if data.markdown}<button class="quiet" onclick={()=>raw=!raw}>{raw?'渲染预览':'查看源码'}</button>{/if}
  {#if data.canRecode}<select bind:value={encoding} aria-label="文本编码"><option>utf-8</option><option>gb18030</option><option>utf-16le</option></select>{/if}
+ {@render findControl()}
  </div>
  {#if data.partial}<small>已截取部分内容</small>{/if}
  {#if data.markdown&&!raw}<div class="rendered">{@html data.formatted}</div>{:else}<pre class="rendered plain">{data.text}</pre>{/if}
 {:else if data.pdf}
  {#if pdf}
- <div class="row paging">
-  <button title="上一页" disabled={page<=1} onclick={()=>page=Math.max(1,page-1)}><Icon name="ChevronLeft"/></button>
+ <div class="row paging pdfTools">
+  <button title="上一页" aria-keyshortcuts="ArrowLeft" disabled={page<=1} onclick={()=>page=Math.max(1,page-1)}><Icon name="ChevronLeft"/></button>
   <input aria-label="PDF 页码" type="number" min="1" max={pdf.numPages} value={page} onkeydown={pageKey} onchange={e=>gotoPage(e.currentTarget)} onblur={e=>gotoPage(e.currentTarget)}/>
   <small>/ {pdf.numPages}</small>
-  <button title="下一页" disabled={page>=pdf.numPages} onclick={()=>page=Math.min(pdf.numPages,page+1)}><Icon name="ChevronRight"/></button>
+  <button title="下一页" aria-keyshortcuts="ArrowRight" disabled={page>=pdf.numPages} onclick={()=>page=Math.min(pdf.numPages,page+1)}><Icon name="ChevronRight"/></button>
+  <button class="quiet" title={real?'适应窗口':'放大查看'} aria-label={real?'适应窗口':'放大查看'} onclick={()=>real=!real}><Icon name={real?'ZoomOut':'ZoomIn'}/></button>
  </div>
  {#if paintError}<div class="warn">{paintError}</div><button onclick={()=>paint(pdf,page,canvas)}>重试当前页</button>{/if}
- {:else}正在载入 PDF…{/if}
+ {:else}<small hidden use:delayedHint>正在载入 PDF…</small>{/if}
  <div class="scroll" bind:this={scroller}><canvas bind:this={canvas} class:real title={real?'适应窗口':'放大查看'} onclick={()=>real=!real}></canvas></div>
- {#if pdf&&!paintError}<button class="quiet" onclick={()=>real=!real}><Icon name={real?'ZoomOut':'ZoomIn'}/>{real?'适应窗口':'放大查看'}</button>{/if}
 {:else}
- <FileIcon name={file.name} size={44}/><small>{ext(file.name).toUpperCase()||'文件'}　·　{size(file.size)}　·　仅显示文件信息</small>
+ <FileIcon name={file.name} size={44}/><small>{ext(file.name).toUpperCase()||'文件'} · {size(file.size)} · 暂无预览</small>
 {/if}
 </div>
 {/if}
+{#snippet findControl()}
+ <button class="quiet" class:active={searching} aria-pressed={searching} aria-label="在预览中查找" bind:this={findButton}
+  title="在当前预览中查找 (Ctrl+F)" onclick={()=>searching?closeFind():openFind()}><Icon name="Search" size={16}/></button>
+{/snippet}
 <style>
- :global(::highlight(folio-citation)){background:#ffda64;color:#302313}
+ :global(::highlight(folio-citation)),:global(::highlight(folio-inspector)){background:#ffda64;color:#302313}
+ :global(::highlight(folio-citation-all)),:global(::highlight(folio-inspector-all)){background:color-mix(in srgb,var(--hue) 28%,transparent)}
+ .findBar{display:flex;align-items:center;gap:3px;width:min(100%,440px);flex:none}
+ .findBar input{flex:1;height:30px;padding:0 8px;font-size:13px}
+ .findBar small{font-variant-numeric:tabular-nums;white-space:nowrap;margin-inline:3px}
+ .findBar button{height:28px;width:26px;padding:0}
  .citation{display:flex;align-items:center;width:100%;gap:8px;background:var(--sel);border-radius:9px;padding:6px 10px;color:var(--accent)}
  .citation span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
  .citation button{padding:2px;height:24px}
@@ -212,6 +285,8 @@
  .paging{max-width:100%;gap:5px}.paging button{padding:0 7px}.paging input{width:72px;padding:0 5px}
  .preview{display:flex;flex-direction:column;gap:8px;align-items:center;padding:12px;background:var(--bg);border:1px solid var(--rule);border-radius:8px;justify-content:center;min-height:130px;overflow-wrap:anywhere}.scroll,.rendered :global(pre){max-height:330px;max-width:100%;overflow:auto}img,canvas{display:block;max-width:100%;cursor:zoom-in}.real{max-width:none;cursor:zoom-out}.rendered{margin:0;padding:10px 18px;width:100%;max-height:min(65vh,700px);overflow:auto;text-align:left;user-select:text;font:14px/1.75 var(--font,system-ui)}.rendered :global(h1),.rendered :global(h2),.rendered :global(h3),.rendered :global(h4){line-height:1.3;margin:1.1em 0 .5em}.rendered :global(p){margin:.6em 0}.rendered :global(ul),.rendered :global(ol){padding-left:1.6em}.rendered :global(blockquote){border-left:3px solid var(--accent);padding-left:13px;color:var(--muted)}.rendered :global(pre){margin:10px 0;padding:12px;white-space:pre;overflow:auto;border-radius:7px;background:var(--panel);font:12px/1.6 Consolas,monospace}.rendered :global(code){padding:.1em .35em;background:var(--sel);border-radius:4px;font:12px Consolas,monospace}.rendered :global(.table-scroll){max-width:100%;overflow:auto}.rendered :global(table){border-collapse:collapse;min-width:max-content;max-width:100%}.rendered :global(th),.rendered :global(td){border:1px solid var(--rule);padding:5px 9px;vertical-align:top;text-align:left}.rendered :global(th){background:var(--panel)}.rendered :global(a){color:var(--accent)}
 .paging select{width:auto;min-width:66px;max-width:165px;flex:1}
+ .pdfTools button{padding-inline:4px;min-width:28px}
+ .pdfTools input{min-width:45px}
  .paging small{white-space:nowrap}
  .rendered{min-width:0;max-width:100%;max-height:345px}
  :global(.dialog) .rendered{max-height:min(58vh,700px)}
@@ -232,11 +307,15 @@
  .slide,pre.rendered{white-space:pre-wrap}
  .slide{padding:16px 20px;background:var(--bg);border-radius:10px}
  .plain{font:12px/1.6 Consolas,monospace;padding:8px 4px;tab-size:4}
- .officeTools{display:flex;flex-direction:column;align-items:center;gap:8px;width:100%;flex:none}
+ .officeTools{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px;width:100%;flex:none}
+ .officeTools .paging{order:-1}
+ .officeActions{gap:2px}
+ .officeActions .quiet{padding-inline:4px;font-size:13px}
  .pageNumber{min-width:8ch;text-align:center;font-variant-numeric:tabular-nums}
  :global(.fileViewer) .officeTools{display:grid;grid-template-columns:1fr auto 1fr;min-height:34px;justify-items:center}
+ :global(.fileViewer) .officeTools .paging{order:0}
  :global(.fileViewer) .officeTools>small:first-child{justify-self:start}
- :global(.fileViewer) .officeTools>button{grid-column:3;justify-self:end}
+ :global(.fileViewer) .officeActions{grid-column:3;justify-self:end}
  :global(.fileViewer) .officeTools select{width:134px}
  :global(.fileViewer) .preview{overflow:auto;justify-content:safe center}
  :global(.fileViewer) .paging,:global(.fileViewer) .citation{flex-shrink:0}

@@ -191,6 +191,10 @@ try {
     (!$env:FOLIOTRACE_UI_EXE -or $exe -ne [IO.Path]::GetFullPath($env:FOLIOTRACE_UI_EXE))){
   throw 'Expected the workspace build or the exact FOLIOTRACE_UI_EXE test executable.'
  }
+ # WebView's bringToFront only selects the tab. Activate the verified test host too.
+ $shell=New-Object -ComObject WScript.Shell
+ try { $null=$shell.AppActivate($owner.Id) } finally { $null=[Runtime.InteropServices.Marshal]::ReleaseComObject($shell) }
+ Start-Sleep -Milliseconds 180
  [FolioTraceOleDrop]::Run($owner,$X,$Y,$data)
 }finally{
  $owner.Dispose()

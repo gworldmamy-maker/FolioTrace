@@ -26,7 +26,7 @@ function clip(n,t,size){
  const ratio=Math.max(Math.abs(dx)/size.x,Math.abs(dy)/size.y)
  return ratio?{x:n.x+dx/ratio,y:n.y+dy/ratio}:{x:n.x+size.x,y:n.y}
 }
-export function route(a,z,sizes,reverse=false,bend=null) {
+export function route(a,z,sizes,reverse=false,bend=null,ports=null) {
  const dx=z.x-a.x,dy=z.y-a.y
  const A=a.id?extent(a,sizes):{x:0,y:0}, B=z.id?extent(z,sizes):{x:0,y:0}
  if(bend&&Number.isFinite(bend.x)&&Number.isFinite(bend.y)){
@@ -56,6 +56,10 @@ export function route(a,z,sizes,reverse=false,bend=null) {
    const start=a.x+side*A.x,end=z.x+side*B.x
    return {from:{x:start,y:a.y},to:{x:end,y:z.y},d:`M${start} ${a.y} C${outside} ${a.y} ${outside} ${z.y} ${end} ${z.y}`,x:(start+end+6*outside)/8,y:(a.y+z.y)/2}
  }
+ if(ports)ports.axis=horizontal?'y':'x'
+ return cubic(x,y,u,v,horizontal)
+}
+function cubic(x,y,u,v,horizontal){
  const midX=(x+u)/2,midY=(y+v)/2
  const d=horizontal?`M${x} ${y} C${midX} ${y} ${midX} ${v} ${u} ${v}`:`M${x} ${y} C${x} ${midY} ${u} ${midY} ${u} ${v}`
  return {d,x:midX,y:midY,from:{x,y},to:{x:u,y:v}}
@@ -64,10 +68,36 @@ export function route(a,z,sizes,reverse=false,bend=null) {
 export function flowPaths(flows,visible,sizes,draft=null) {
  const map=new Map(visible.map(n=>[n.id,n]))
  const pairs=new Set(flows.filter(f=>!isPoint(f.from)&&!isPoint(f.to)).map(f=>f.from+'>'+f.to))
- const result=[]
+ const result=[],groups=new Map(),changed=new Map()
  for(const f of flows) {
    const a=resolveEnd(f.from,map), z=resolveEnd(f.to,map)
-   if(a&&z&&a!==z)result.push({f,...route(a,z,sizes,a.id&&z.id&&pairs.has(f.to+'>'+f.from),draft?.id===f.id?draft.bend:f.bend)})
+   if(!a||!z||a===z)continue
+   const ports={}
+   const line={f,...route(a,z,sizes,a.id&&z.id&&pairs.has(f.to+'>'+f.from),draft?.id===f.id?draft.bend:f.bend,ports)}
+   result.push(line)
+   // Spread straight-on connectors sharing a face, leaving explicitly bent lines alone.
+   if(!ports.axis)continue
+   const axis=ports.axis,other=axis==='x'?'y':'x'
+   for(const [n,end,peer] of [[a,line.from,z],[z,line.to,a]]){
+     if(n.shape==='diamond'||n.shape==='oval')continue
+     const key=n.id+':'+axis+':'+Math.sign(end[other]-n[other])
+     if(!groups.has(key))groups.set(key,[])
+     groups.get(key).push({line,n,end,axis,order:peer[axis]})
+   }
+ }
+ for(const group of groups.values()){
+   if(group.length<2)continue
+   group.sort((a,b)=>a.order-b.order)
+   const {axis,n}=group[0]
+   const step=Math.min(22,(extent(n,sizes)[axis]-7)*1.15/(group.length-1))
+   group.forEach(({line,end},i)=>{
+     end[axis]+=step*(i-(group.length-1)/2)
+     changed.set(line,axis)
+   })
+ }
+ for(const [line,axis] of changed){
+   const {from:a,to:z}=line
+   Object.assign(line,cubic(a.x,a.y,z.x,z.y,axis==='y'))
  }
  return result
 }

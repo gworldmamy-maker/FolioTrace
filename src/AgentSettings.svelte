@@ -2,6 +2,15 @@
  import {onMount,tick} from 'svelte'
  import {call} from './lib'
  import Icon from './Icon.svelte'
+ export let projects=[],current=''
+ let target=current,goal='',copied=false,copyWarning=false
+ $: chosen=projects.find(p=>p.id===target&&!p.removed)
+ $: requestText='@FolioTrace 请整理项目 '+JSON.stringify(chosen?.name||'')+'（project_id '+target+'）。'+(goal.trim()||'结合项目资料，判断最值得梳理的问题。')+
+  '\n先用 project_brief 找线索，读取必要的正文、事件和版本。根据证据自行决定范围、组织逻辑和视觉构图，不套用模板。用 board_sketch 预演，看图复核并按需迭代，再用 save_sketch 新建可编辑专题图。保留旧图和原件，注明依据和未确定之处。'
+ async function copyTask(){
+  try{await navigator.clipboard.writeText(requestText);copied=true;copyWarning=false}
+  catch{copyWarning=true}
+ }
  export let lastAgent,notify,enabled,toggle,activity
  let cfg,variant='给 Agent 的指令',diagnostic='',checking=false,options,content
  const quote=s=>"'"+s.replaceAll("'","''")+"'"
@@ -47,6 +56,18 @@
  <p>开启后，本机 Agent 可连续读取正文、编辑画布、截图和修改磁盘原件。授权随资料库保存，退出软件后暂停。</p>
  {#if diagnostic}<small class="diagnostic" role="status">{diagnostic}</small>{/if}
  </section>
+ <section class="taskComposer">
+  <div class="row"><b class="grow">让 Agent 整理项目</b>
+   <select aria-label="整理目标项目" bind:value={target} onchange={()=>{copied=copyWarning=false}}>
+    <option value="">选择项目</option>{#each projects.filter(p=>!p.removed) as pr}<option value={pr.id}>{pr.name}</option>{/each}
+   </select>
+  </div>
+  <textarea aria-label="整理目标" rows="2" placeholder="可选，写下你最想弄清的问题，或让 Agent 自行判断" bind:value={goal} oninput={()=>{copied=copyWarning=false}}></textarea>
+  <div class="row wrap"><small class="grow">{copied?'已复制，粘贴到支持 MCP 的 Agent 会话即可':'由 Agent 阅读资料、构图并检查。只新建专题图。'}</small>
+   <button disabled={!chosen} onclick={copyTask}><Icon name="Copy" size={15}/>复制整理任务</button>
+  </div>
+  {#if copyWarning}<textarea aria-label="整理任务内容" readonly rows="4" value={requestText}></textarea>{/if}
+ </section>
  <section class="connection">
  <div class="row"><b class="grow">连接 Codex 插件</b><button class="primary" disabled={!cfg.prompt} onclick={()=>copy(true)}><Icon name="Copy" size={15}/>复制给 Agent</button></div>
  <ol>
@@ -62,7 +83,6 @@
  <textarea bind:this={content} readonly spellcheck="false" value={text} rows="6" aria-label="接入内容"></textarea></details>
  <small>其他 MCP 客户端请展开配置并选择「通用 JSON」。使用时请保持 FolioTrace 运行。</small>
  </section>
- <details><summary>让 Agent 按已有画布绘图</summary><p>告诉 Agent 参考哪张图和目标项目。它可以读取阶段间距、颜色、曲线和多来源分支，按目标项目的资料新建研究图。</p></details>
  <section>
  <b>本次运行记录</b>
  <div class="events">{#each activity as a}<div class="row"><small>{a.time}</small><span class="grow">{a.text}</span><small>{a.status}</small></div>{:else}<small>收到指令后，这里会显示操作对象与执行结果。</small>{/each}</div>
@@ -71,6 +91,7 @@
 <style>
  summary{cursor:pointer;font-size:13px;color:var(--accent);padding:3px 0}details .row{margin:9px 0}
  .badge{display:grid;place-items:center;width:42px;height:42px;border-radius:13px;background:var(--sel);color:var(--accent)}
+ .taskComposer{padding:14px;border:1px solid var(--rule);border-radius:13px}.taskComposer select{max-width:56%}.taskComposer textarea{font:inherit;line-height:1.6;margin-bottom:4px}.taskComposer small{min-width:148px}
  .controlCard{padding:14px 16px;background:var(--soft);border-radius:16px}
  .diagnostic{display:block;margin-top:6px;overflow-wrap:anywhere}
  .connection{padding:0 2px 12px;border-bottom:1px solid var(--line)}
