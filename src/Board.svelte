@@ -16,6 +16,7 @@
  import {board,node,match,base,fmt,uid} from './lib'
  import {linePicker} from './boardSelection.mjs'
  import {edgePan,linkTip} from './boardAutoPan.mjs'
+ import {minZoom,maxZoom,zoomAt,resizeAroundCenter,revealNode} from './boardViewport.mjs'
  import {planArrangement} from './boardArrange.mjs'
  import {branchColors,isPoint,sameEnd,resolveEnd,reconnectLine,snapLines,removeNodes,flowPaths,layoutFlow,route,bendAt,via,translateFreeEnds} from './boardFlow.mjs'
  import {incoming,hasBranch,setIncoming,branchView,wouldCycle} from './boardBranches.mjs'
@@ -78,7 +79,7 @@
    flow_id:edgeId,flow_ids:flows.filter(f=>chosen.has(f.id)).map(f=>f.id),zoom:scale}
  }
  const kinds={start:'开始',step:'步骤',decision:'判断',end:'结束'}
- let seenRequest,mounted=false,relationView=false,viewWidth=0,viewHeight=0
+ let seenRequest,mounted=false,relationView=false,viewWidth=0,viewHeight=0,overview=true
  let linkFrom='',targetId='',pointer=null,portDown=null,edgeId='',sizes=new Map()
  let multi=new Set(),pickedLines=new Set(),marquee=null
  $: grouped=multi.size>0||pickedLines.size>0
@@ -304,9 +305,9 @@
  selected=root.id;fit();mounted=true
  tick().then(()=>{if(stage&&!drag)fit()})
  const narrow=window.matchMedia('(max-width: 1099px)')
- function adapt(){drawer=!narrow.matches;tick().then(fit)}
+ function adapt(){drawer=!narrow.matches}
  narrow.addEventListener('change',adapt)
- const observer=new ResizeObserver(()=>{if(stage&&(viewWidth!==stage.clientWidth||viewHeight!==stage.clientHeight))fit()});observer.observe(stage)
+ const observer=new ResizeObserver(resizeView);observer.observe(stage)
  return ()=>{narrow.removeEventListener('change',adapt);observer.disconnect();abort();clearTimeout(animTimer);clearTimeout(noteTimer)}
  })
 
@@ -336,7 +337,8 @@
   const ids=new Set(issue.nodes?.filter(id=>visible.some(n=>n.id===id)))
   const wires=new Set(issue.ids.filter(id=>paths.some(l=>l.f.id===id)||branches.some(e=>e.key===id)))
   clearLink();selectMany(ids,wires);glide()
-  scale=Math.max(.01,Math.min(1.35,(stage.clientWidth-32)/width,(stage.clientHeight-80)/height))
+  overview=false
+  scale=Math.max(minZoom,Math.min(1.35,(stage.clientWidth-32)/width,(stage.clientHeight-80)/height))
   ox=stage.clientWidth/2-(x+width/2)*scale
   oy=(stage.clientHeight-48)/2-(y+height/2)*scale
   stageFocus()
@@ -477,7 +479,14 @@
   b={...b}
  }else if(pos&&!extra.kind)n.parent=parent.id
  selected=n.id;commit();stageFocus()
- if(!pos)tick().then(()=>{if(stage&&(ox+x*scale>stage.clientWidth-106||ox+x*scale<106||oy+y*scale>stage.clientHeight-104||oy+y*scale<46))fit()})
+ if(!pos)tick().then(()=>{
+  if(!stage||selected!==n.id)return
+  const next=revealNode({ox,oy,scale},n,sizes.get(n.id),stage.clientWidth,stage.clientHeight,stage.querySelector('.floating')?.offsetHeight||46)
+  if(next.ox===ox&&next.oy===oy)return
+  if(overview)return fit()
+  glide()
+  ox=next.ox;oy=next.oy
+ })
  }
  function addShape(kind,pos=null){
  promptBox('添加'+kinds[kind],kinds[kind],name=>add(name,root,{kind},pos))
@@ -696,8 +705,18 @@
  b.nodes=nodes;commit();tick().then(fit)
  }
  function glide(){gesture=true;clearTimeout(animTimer);animTimer=setTimeout(()=>gesture=false,300)}
+ function resizeView(){
+  if(!stage)return
+  const width=stage.clientWidth,height=stage.clientHeight
+  if(!width||!height||width===viewWidth&&height===viewHeight)return
+  if(overview||!viewWidth||!viewHeight)return fit()
+  const next=resizeAroundCenter({ox,oy},viewWidth,viewHeight,width,height)
+  ox=next.ox;oy=next.oy
+  viewWidth=width;viewHeight=height
+ }
  function fit(items=visible){
  if(!stage||!visible.length)return
+ overview=items===visible
  viewWidth=stage.clientWidth;viewHeight=stage.clientHeight
  let xs=items.map(n=>n.x),ys=items.map(n=>n.y)
  if(lines)for(let e of edges)if(items===visible||items.includes(e.a)&&items.includes(e.z)){let s=arc(e.a,e.z,e.lane,bends[e.key]);xs.push(s.x);ys.push(s.y)}
@@ -712,10 +731,14 @@
  }
  if(items===visible)for(let path of paths){xs.push(path.x,path.from.x,path.to.x);ys.push(path.y,path.from.y,path.to.y)}
  let l=Math.min(...xs),r=Math.max(...xs),t=Math.min(...ys),d=Math.max(...ys)
- scale=Math.max(.01,Math.min(1.12,(stage.clientWidth-36)/(r-l+256),(stage.clientHeight-90)/(d-t+102)))
+ scale=Math.max(minZoom,Math.min(1.12,(stage.clientWidth-36)/(r-l+256),(stage.clientHeight-90)/(d-t+102)))
  ox=stage.clientWidth/2-(l+r)*scale/2;oy=(stage.clientHeight-50)/2-(t+d)*scale/2
  }
- function zoom(f,x=stage.clientWidth/2,y=stage.clientHeight/2){let k=Math.max(.06,Math.min(scale*f,2.3));ox=x-(x-ox)*k/scale;oy=y-(y-oy)*k/scale;scale=k}
+ function zoom(f,x=stage.clientWidth/2,y=stage.clientHeight/2){
+  const next=zoomAt({ox,oy,scale},f,x,y)
+  if(next.scale===scale)return
+  overview=false;ox=next.ox;oy=next.oy;scale=next.scale
+ }
  function wheelZoom(e){
   if(e.target.closest('.floating'))return
   e.preventDefault()
@@ -942,7 +965,7 @@
   if(!next)return
   panState={...next,event:e}
   if(next.dx||next.dy){
-   ox+=next.dx;oy+=next.dy
+   overview=false;ox+=next.dx;oy+=next.dy
    if(moving){
     // Shift the marquee origin or previous grab point along with the viewport.
     // applyMove converts the difference into world units exactly once.
@@ -964,6 +987,7 @@
  function applyMove(e){
  if(drag&&drag.pid!==e.pointerId)return
  if(drag?.mode==='pan'){
+  if(e.clientX!==drag.x||e.clientY!==drag.y)overview=false
   ox+=e.clientX-drag.x;oy+=e.clientY-drag.y
   drag.x=e.clientX;drag.y=e.clientY
   if(linkFrom)updatePreview(e,true)
@@ -1067,7 +1091,8 @@
   if(!stage||selected!==n.id||treeById.get(n.id)!==n)return
   viewWidth=stage.clientWidth;viewHeight=stage.clientHeight
   const size=sizes.get(n.id)
-  scale=Math.max(.01,Math.min(1,(viewWidth-48)/(size?.w||n.width||154),(viewHeight-140)/(size?.h||n.height||46)))
+  overview=false
+  scale=Math.max(minZoom,Math.min(1,(viewWidth-48)/(size?.w||n.width||154),(viewHeight-140)/(size?.h||n.height||46)))
   ox=viewWidth/2-n.x*scale;oy=viewHeight/2-n.y*scale
  })
  if(!keepInput)stageFocus()
@@ -1244,7 +1269,7 @@
  <div class="toolSet" role="group" aria-label="画布管理">
  <button title="新建专题图" onclick={addBoard}><Icon name="Plus"/></button>
  <button title="画布菜单" aria-label="画布菜单" onclick={e=>boardMenu(e)} oncontextmenu={e=>boardMenu(e)}><Icon name="MoreHorizontal"/></button>
- <button title="资料或大纲" aria-expanded={drawer} onclick={()=>{drawer=!drawer;tick().then(fit)}}><Icon name="PanelLeft"/>{#if !drawer}资料{/if}</button>
+ <button title="资料或大纲" aria-expanded={drawer} onclick={()=>drawer=!drawer}><Icon name="PanelLeft"/>{#if !drawer}资料{/if}</button>
  </div>
  <div class="nodeFind">
   <input placeholder="定位节点" aria-label="定位节点" aria-keyshortcuts="Control+F" title="Ctrl+F 定位节点，Enter 下一个，Shift+Enter 上一个，Esc 返回画布" bind:this={findBox} bind:value={find} oninput={()=>lastHit=''} onkeydown={findKey} class={term?'counted':''}/>
@@ -1266,8 +1291,8 @@
  <button title="重做" aria-keyshortcuts="Control+Y" disabled={!redo.length} onclick={()=>revert(true)}><Icon name="Redo2"/></button>
  </div>
  <div class="toolSet zoomSet" role="group" aria-label="画布缩放">
- <button title="缩小" onclick={()=>{glide();zoom(.83)}}><Icon name="ZoomOut"/></button>
- <small>{Math.round(scale*100)}%</small><button title="放大" onclick={()=>{glide();zoom(1.2)}}><Icon name="ZoomIn"/></button><button title="适应窗口" onclick={()=>{glide();fit()}}><Icon name="Maximize2"/></button>
+ <button title="缩小" disabled={scale<=minZoom} onclick={()=>{glide();zoom(.83)}}><Icon name="ZoomOut"/></button>
+ <small>{scale<.1?Math.round(scale*1000)/10:Math.round(scale*100)}%</small><button title="放大" disabled={scale>=maxZoom} onclick={()=>{glide();zoom(1.2)}}><Icon name="ZoomIn"/></button><button title="适应窗口" onclick={()=>{glide();fit()}}><Icon name="Maximize2"/></button>
  </div>
 </div>
 <div class="area" bind:clientWidth={areaWidth}>

@@ -3,7 +3,7 @@
 </script>
 <script>
  import ExplorerPath from './ExplorerPath.svelte'
- import {dropAction,boxIndices,edgeSpeed,entryKey,selectionKeys} from './explorerInteractions.mjs'
+ import {dropAction,boxIndices,edgeSpeed,entryKey,selectionKeys,sourceLabel} from './explorerInteractions.mjs'
  import {tick,onDestroy} from 'svelte'
  import Icon from './Icon.svelte'
  import FileIcon from './FileIcon.svelte'
@@ -11,7 +11,7 @@
  import {directoryIndex} from './directoryIndex.mjs'
  import DirectoryTree from './DirectoryTree.svelte'
  import Preview from './Preview.svelte'
- import {call,size,fmt,base,sourcePath,ext,match,reverse,relations} from './lib'
+ import {call,size,fmt,base,ext,match,reverse,relations} from './lib'
  export let p,roots,pf,files,data,versions,selected,checked,info,editFile,relate,reference,inspect,binding,scan,addGroup,renameGroup,openFile,contextMenu,eventEdit,snap,relocate,go,update,notify
  export let menuAt,confirmBox,removeGroup,jumpToken,sendToBoard,moveFiles
  export let directories={}
@@ -158,6 +158,8 @@
      e.altKey&&['ArrowLeft','ArrowRight','p','P'].includes(e.key))explorerKey(e)
  }
  function explorerKey(e){
+  // WebView can deliver the next key to the old focus before the dialog takes focus.
+  if(filesPane?.closest('[inert]'))return
   if(e.isComposing||e.keyCode===229||e.metaKey||e.defaultPrevented)return
   if(e.ctrlKey&&!e.altKey&&e.key.toLowerCase()==='f'&&!isDragging()&&!e.target.closest('.inspector,.dirSearch')){
    e.preventDefault();e.stopPropagation();queryField.focus();queryField.select();return
@@ -236,14 +238,22 @@
   if(e.shiftKey)return
   const op=e.ctrlKey?({c:'copy',x:'cut',v:'paste'})[e.key.toLowerCase()]:e.key==='F2'?'rename':e.key==='Delete'?'trash':''
   if(!op)return
+  e.preventDefault();e.stopPropagation()
+  if(e.repeat)return
+  // Ctrl+arrow moves the keyboard focus independently of the selection.
+  // Disk actions on this list must use exactly the same targets as the toolbar.
+  if(e.target.closest('.filemain')){
+   if(op==='paste'){
+    const target=totalPicked?null:single
+    perform(op,target?.folder?target:target&&parentOf(target)||activeFolder())
+   }else if(hasPicked)perform(op)
+   return
+  }
   const node=e.target.closest('[data-dir],[data-tree-file],[data-file]')
   const file=node&&pf.find(x=>x.id===(node.dataset.file||node.dataset.treeFile))
   const [rid,sub]=node?.dataset.dir?.split(':')||[]
   const r=roots.find(r=>r.id===rid)
   const item=op==='paste'?(r?targetFolder(r,sub):file&&parentOf(file)||activeFolder()):r?folderItem(r,sub):file
-  e.preventDefault();e.stopPropagation()
-  if(e.repeat)return
-  if(totalPicked&&op!=='paste'&&e.target.closest('.filemain'))return perform(op)
   perform(op,item)
  }
  export function hiddenSelection(){return checked.length-visibleChecked}
@@ -694,10 +704,22 @@
   if(focus)row?.focus({preventScroll:true})
   last=id
  }
+ function syncDetails(){
+  if(pickedFolder&&!markedDirs.includes(pickedFolder))pickedFolder=''
+  if(!selected||checked.includes(selected))return
+  // Retain an open preview only for a file still marked and in view.
+  const remaining=new Set(checked)
+  selected=list.find(x=>remaining.has(x.id))?.id||''
+ }
  function toggle(id){
   checked=checkedSet.has(id)?checked.filter(x=>x!==id):[...checked,id]
-  if(!checked.length&&!markedDirs.length)selected=pickedFolder=''
+  syncDetails()
   cursorKey=last=id
+ }
+ function toggleFolder(key){
+  markedDirs=markedSet.has(key)?markedDirs.filter(k=>k!==key):[...markedDirs,key]
+  syncDetails()
+  cursorKey=last=key
  }
  function selectList(on){
   const next=new Set(checked)
@@ -711,7 +733,7 @@
   if(e.shiftKey||e.ctrlKey){
    const keys=selectionKeys(sorted,last||selected||pickedFolder,x,baseKeys(),e.shiftKey,e.ctrlKey)
    applyKeys(keys)
-   if(!keys.size)selected=pickedFolder=''
+   syncDetails()
    if(!e.shiftKey||!last)last=key
    return
   }
@@ -738,8 +760,20 @@
  }
  function fileKey(e,x){
   if(e.isComposing||e.keyCode===229||e.target!==e.currentTarget)return
-  if(e.key==='Enter'){e.preventDefault();selected=x.id;if(!e.repeat)activate(x)}
-  if(e.code==='Space'){e.preventDefault();if(!e.repeat){if(e.ctrlKey)toggle(x.id);else inspect(x)}}
+  if(e.key==='Enter'){
+   e.preventDefault()
+   if(e.repeat)return
+   if(box.contains(e.target)&&totalPicked&&!checkedSet.has(x.id))click({},x)
+   else selected=x.id
+   activate(x)
+  }
+  if(e.code==='Space'){
+   e.preventDefault()
+   if(e.repeat)return
+   if(e.ctrlKey&&box.contains(e.target))click(e,x)
+   else if(e.ctrlKey)toggle(x.id)
+   else inspect(x)
+  }
  }
  function folderKey(e,n){
   if(e.isComposing||e.target!==e.currentTarget)return
@@ -911,7 +945,10 @@
  {#if x.children}{@render folderRow(x,false)}{:else}
  <div role="button" tabindex="0" data-file={x.id} class="row fileline" class:active={selected===x.id&&!totalPicked} class:marked={checkedSet.has(x.id)} style:height={h+'px'} onpointerdown={e=>beginMove(e,x)} onclick={e=>click(e,x)} onkeydown={e=>fileKey(e,x)} ondblclick={()=>activate(x)} oncontextmenu={e=>fileMenu(e,x)}>
  {@render checkbox(x)}
- <FileIcon name={x.name} size={21}/><div class="grow"><div class="ellipsis dragContent" title={x.p}>{x.alias||x.name}</div>{#if !activeDir}<div class="small ellipsis sourceText" title={x.p}>{x.source?'引用 · ':''}{x.ver?'历史副本 · ':''}{sourcePath(roots.find(r=>r.id===x.root)?.p,x.rel)}</div>{/if}</div>
+ <FileIcon name={x.name} size={21}/><div class="grow"><div class="ellipsis dragContent" title={x.p}>{x.alias||x.name}</div>
+ {#if !activeDir||x.alias&&x.alias!==x.name}
+ <div class="small ellipsis sourceText" title={x.p}>{activeDir?x.name:sourceLabel(x,roots.find(r=>r.id===x.root),x.source&&data.projects.find(pr=>pr.id===x.source)?.name)}</div>
+ {/if}</div>
  {#if x.pin}<Icon name="Pin" size={13}/>{/if}<small class="datecol">{fmt(x.mtime)}</small><small class="bytes">{size(x.size)}</small></div>{/if}
  {/each}</div></div>
  {/if}
@@ -991,7 +1028,7 @@
  class:dropTarget={dropKey===n.key} style:height={tile?null:h+'px'} title={tile?item.p:undefined} data-dir={n.key}
  onpointerdown={e=>beginMove(e,item)} onclick={e=>click(e,n)} class:marked={markedSet.has(n.key)} onkeydown={e=>folderKey(e,n)} ondblclick={()=>enterFolder(n)}
  oncontextmenu={e=>folderMenu(e,n)}>
- <input type="checkbox" aria-label={'勾选 '+n.name} checked={markedSet.has(n.key)} onclick={e=>e.stopPropagation()} ondblclick={e=>e.stopPropagation()} onchange={()=>{markedDirs=markedSet.has(n.key)?markedDirs.filter(k=>k!==n.key):[...markedDirs,n.key];if(!checked.length&&!markedDirs.length)selected=pickedFolder='';cursorKey=last=n.key}}/>
+ <input type="checkbox" aria-label={'勾选 '+n.name} checked={markedSet.has(n.key)} onclick={e=>e.stopPropagation()} ondblclick={e=>e.stopPropagation()} onchange={()=>toggleFolder(n.key)}/>
  <svg aria-hidden="true" width={tile?64:22} height={tile?58:20} viewBox="0 0 22 20">
  <path fill="var(--accent)" d="M1 4a2 2 0 0 1 2-2h5l2.6 2H18a2 2 0 0 1 2 2v9.4a2.6 2.6 0 0 1-2.6 2.6H3.6A2.6 2.6 0 0 1 1 15.4Z"/>
  <rect fill="var(--panel)" x="3" y="6" width="15" height="8" rx="1.1"/>

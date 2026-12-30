@@ -5,9 +5,10 @@
  import FileIcon from './FileIcon.svelte'
  import PicturePreview from './PicturePreview.svelte'
  import {findInPreview} from './previewFind.mjs'
+ import {panSurface,zoomAnchor} from './previewSurface.mjs'
  export let file,ver='',thumb=false
  let data,encoding='utf-8',page=1,real=false,canvas,pdf,err='',seq=0,draw
- let rendering=0,paintError='',retry=0,scroller,loading
+ let rendering=0,paintError='',retry=0,scroller,loading,pageWidth=0
  let raw=false,nativeError='',opening=false
  async function nativePreview(){
  if(opening)return
@@ -27,6 +28,7 @@
   pdf=null
  }
  let pane,hitCount=0,hitIndex=0,matches=[],more=false,findSeq=0
+ let activeHeaders=[]
  let searching=false,query='',findBox,findButton,hitName
  $: searchable=!thumb&&(!!office||data?.text!==undefined)
  function delayedHint(node){
@@ -66,8 +68,13 @@
   document.addEventListener('keydown',key,true)
   return {destroy:()=>document.removeEventListener('keydown',key,true)}
  }
+ function clearHeaders(){
+  for(const heading of activeHeaders)heading.removeAttribute('data-found')
+  activeHeaders=[]
+ }
  function clearHits(){
   findSeq++
+  clearHeaders()
   if(matches.length){
    globalThis.CSS?.highlights?.delete(hitName)
    globalThis.CSS?.highlights?.delete(hitName+'-all')
@@ -90,8 +97,23 @@
    if(box.right>bounds.right||box.left<bounds.left)code.scrollLeft+=box.left-bounds.left-15
   }
   const box=hit.getBoundingClientRect(),bounds=area.getBoundingClientRect()
-  area.scrollTop+=box.top-bounds.top-area.clientHeight*.32
-  if(box.right>bounds.right||box.left<bounds.left)area.scrollLeft+=box.left-bounds.left-35
+  clearHeaders()
+  const cell=area.classList.contains('sheet')&&hit.startContainer.parentElement.closest('td,th')
+  if(cell){
+   const corner=area.querySelector('thead th').getBoundingClientRect()
+   const row=cell.parentElement
+   activeHeaders=[row.cells[0],area.querySelector('thead tr').cells[cell.cellIndex]].filter(Boolean)
+   for(const heading of activeHeaders)heading.setAttribute('data-found','')
+   // The top strip and left gutter are frozen. Avoid covering the match,
+   // and do not pan an axis when its own frozen label is the result.
+   if(!cell.closest('thead'))area.scrollTop+=box.top-bounds.top-corner.height-(area.clientHeight-corner.height)*.32
+   if(cell.cellIndex&&(box.left<corner.right||box.right>bounds.left+area.clientWidth)){
+    area.scrollLeft+=box.left-corner.right-9
+   }
+  }else{
+   area.scrollTop+=box.top-bounds.top-area.clientHeight*.32
+   if(box.right>bounds.right||box.left<bounds.left)area.scrollLeft+=box.left-bounds.left-35
+  }
  }
  async function locate(quote,res){
   clearHits()
@@ -153,6 +175,16 @@
   if(e.key==='Enter'){e.preventDefault();gotoPage(e.currentTarget)}
   if(e.key==='Escape'){e.stopPropagation();e.currentTarget.value=String(page);e.currentTarget.blur()}
  }
+ async function togglePdf(event){
+  if(!canvas||!scroller||!canvas.width||!pageWidth)return
+  const restore=zoomAnchor(scroller,canvas,event)
+  const token=rendering
+  real=!real
+  await tick()
+  if(token!==rendering||!scroller)return
+  if(real)restore()
+  else scroller.scrollTo(0,0)
+ }
  async function paint(doc,num,surface){
   const token=++rendering
   paintError=''
@@ -161,9 +193,14 @@
    surface.width=0
    let p=await doc.getPage(num)
    if(rendering!==token)return
-   let v=p.getViewport({scale:1})
-   let viewport=p.getViewport({scale:Math.min(1150/v.width,2000/v.height)})
-   surface.width=viewport.width;surface.height=viewport.height
+   const v=p.getViewport({scale:1})
+   const fit=Math.min(1150/v.width,2000/v.height)
+   pageWidth=v.width*fit
+   // Keep the zoomed page in CSS pixels. Give dense displays more detail,
+   // with a hard budget of ~6 MP and no canvas side above 4000 px.
+   const density=Math.min(Math.max(1,window.devicePixelRatio),2,Math.sqrt(6000000/(pageWidth*v.height*fit)))
+   const viewport=p.getViewport({scale:fit*density})
+   surface.width=Math.max(1,Math.floor(viewport.width));surface.height=Math.max(1,Math.floor(viewport.height))
    scroller?.scrollTo(0,0)
    draw=p.render({canvas:surface,viewport});await draw.promise
   }catch(e){if(rendering===token&&e.name!=='RenderingCancelledException')paintError='第 '+num+' 页无法显示，请重试或切换页码。'}
@@ -229,8 +266,8 @@
  {#if office.type==='sheets'}
  <div class="rendered sheet">
   {#if current?.rows.length}
-   <table><thead><tr><th></th>{#each current.colNames as col}<th>{col}</th>{/each}</tr></thead>
-   <tbody>{#each current.rows as row,i}<tr><th>{current.first+i}</th>{#each row as value}<td>{value}</td>{/each}</tr>{/each}</tbody></table>
+   <table><thead><tr><th></th>{#each current.colNames as col}<th scope="col">{col}</th>{/each}</tr></thead>
+   <tbody>{#each current.rows as row,i}<tr><th scope="row">{current.first+i}</th>{#each row as value}<td>{value}</td>{/each}</tr>{/each}</tbody></table>
   {:else}<small>这个工作表没有可显示的单元格。</small>{/if}
  </div>
  {:else if office.type==='slides'}
@@ -257,11 +294,13 @@
   <input aria-label="PDF 页码" type="number" min="1" max={pdf.numPages} value={page} onkeydown={pageKey} onchange={e=>gotoPage(e.currentTarget)} onblur={e=>gotoPage(e.currentTarget)}/>
   <small>/ {pdf.numPages}</small>
   <button title="下一页" aria-keyshortcuts="ArrowRight" disabled={page>=pdf.numPages} onclick={()=>page=Math.min(pdf.numPages,page+1)}><Icon name="ChevronRight"/></button>
-  <button class="quiet" title={real?'适应窗口':'放大查看'} aria-label={real?'适应窗口':'放大查看'} onclick={()=>real=!real}><Icon name={real?'ZoomOut':'ZoomIn'}/></button>
+  <button class="quiet" title={real?'适应窗口':'放大查看'} aria-label={real?'适应窗口':'放大查看'} onclick={()=>togglePdf()}><Icon name={real?'ZoomOut':'ZoomIn'}/></button>
  </div>
  {#if paintError}<div class="warn">{paintError}</div><button onclick={()=>paint(pdf,page,canvas)}>重试当前页</button>{/if}
  {:else}<small hidden use:delayedHint>正在载入 PDF…</small>{/if}
- <div class="scroll" bind:this={scroller}><canvas bind:this={canvas} class:real title={real?'适应窗口':'放大查看'} onclick={()=>real=!real}></canvas></div>
+ <div class="scroll" bind:this={scroller}><canvas bind:this={canvas} class:real use:panSurface
+  style:width={real?pageWidth+'px':null} title={real?'拖动平移 · 单击适应窗口':'单击放大当前位置'}
+  onclick={e=>togglePdf(e.detail?e:undefined)}></canvas></div>
 {:else}
  <FileIcon name={file.name} size={44}/><small>{ext(file.name).toUpperCase()||'文件'} · {size(file.size)} · 暂无预览</small>
 {/if}
@@ -287,6 +326,9 @@
 .paging select{width:auto;min-width:66px;max-width:165px;flex:1}
  .pdfTools button{padding-inline:4px;min-width:28px}
  .pdfTools input{min-width:45px}
+ canvas{touch-action:none}
+ canvas.real{cursor:grab}
+ canvas.real:active{cursor:grabbing}
  .paging small{white-space:nowrap}
  .rendered{min-width:0;max-width:100%;max-height:345px}
  :global(.dialog) .rendered{max-height:min(58vh,700px)}
@@ -299,9 +341,14 @@
  .rendered :global(pre code){padding:0;background:transparent}
  .rendered :global(.ref){color:var(--accent)}
  .rendered :global(:first-child){margin-top:0}
- .sheet{padding:0}
- .sheet th{position:sticky;top:0;z-index:2;background:var(--sel)}
+ .sheet{padding:0;isolation:isolate;font-variant-numeric:tabular-nums}
+ .sheet table{border-collapse:separate;border-spacing:0}
+ .sheet th,.sheet td{border-width:0 1px 1px 0}
+ .sheet th{position:sticky;background:var(--field,var(--panel));background-color:color-mix(in srgb,var(--panel) 95%,var(--ink));text-align:center;color:var(--muted);font-size:12px;line-height:20px;white-space:nowrap}
+ .sheet thead th{top:0;z-index:2}
  .sheet tbody th{left:0;z-index:1}
+ .sheet thead th:first-child{left:0;z-index:3}
+ .sheet th:global([data-found]){background:var(--sel);color:var(--accent)}
  .sheet td{max-width:280px;white-space:pre-wrap}
  .sheet tr:hover td{background:var(--sel)}
  .slide,pre.rendered{white-space:pre-wrap}

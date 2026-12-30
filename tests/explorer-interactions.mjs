@@ -1,12 +1,39 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {boxIndices,dropAction,edgeSpeed,entryKey,selectionKeys} from '../src/explorerInteractions.mjs'
+import {boxIndices,dropAction,edgeSpeed,entryKey,selectionKeys,sourceLabel,pageFolder} from '../src/explorerInteractions.mjs'
 
 const file=p=>({p}),folder=p=>({p,folder:true})
 const dest=(path='',p='C:\\项目')=>({r:{p},path,name:'目标'})
 const source=file('C:\\项目\\数据\\采样 01.csv')
 const other=file('D:\\外业\\复核.txt')
 const target=dest('交付\\')
+
+test('shared labels must compare real directories, keep alias and cross-project details',()=>{
+ const origin={folder:true,id:'root',p:'C:\\数据'}
+ const a={name:'温度.txt',root:'root',rel:'实验\\冬季\\北站\\校准\\温度.txt'}
+ const b={name:'湿度.txt',root:'root',rel:'实验\\冬季\\北站\\校准\\湿度.txt'}
+ const label='数据 / … / 北站 / 校准'
+ assert.equal(sourceLabel(a,origin),label)
+ assert.equal(sourceLabel({...a,alias:'监测记录'},origin),label+' / 温度.txt')
+ assert.equal(pageFolder([a,b],[origin]),label)
+ assert.equal(pageFolder([a,{...b,rel:b.rel.replace('冬季','夏季')}],[origin]),'')
+ for(const change of [{root:'other'},{alias:'记录'},{source:'another'}])
+  assert.equal(pageFolder([a,{...b,...change}],[origin]),'')
+ assert.equal(pageFolder([a,undefined],[origin]),'')
+ assert.equal(pageFolder([a],[origin]),'')
+ assert.equal(pageFolder([{...a,origin:origin.p},{...b,origin:origin.p}],[]),label)
+})
+
+test('source labels show directories, original names for aliases and the owning project for references',()=>{
+ const origin={folder:true,p:'C:\\项目'}
+ const row={...source,rel:'数据\\采样 01.csv',name:'采样 01.csv'}
+ assert.equal(sourceLabel(row,origin),'项目 / 数据')
+ assert.equal(sourceLabel({...row,alias:'样本'},origin),'项目 / 数据 / 采样 01.csv')
+ assert.equal(sourceLabel({...row,rel:row.name},origin),'项目')
+ assert.equal(sourceLabel({...row,rel:row.name},{folder:false,p:row.p}),'数据')
+ assert.equal(sourceLabel({...row,source:'q'},null,'湖泊观测'),'引用 · 湖泊观测')
+ assert.equal(sourceLabel({...row,source:'q',ver:'v',alias:'六月'},null,'湖泊观测'),'引用 · 历史副本 · 湖泊观测 · 采样 01.csv')
+})
 
 test('same-drive drag honours modifiers, and the preview names the destination',()=>{
  for(const [keys,mode,label] of [

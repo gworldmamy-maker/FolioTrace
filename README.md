@@ -2,7 +2,7 @@
 
 **把本地文件、项目历程和交付版本放在一起。** FolioTrace 是一款 Windows 桌面应用。关联已有文件夹，就能在原有目录上整理资料、画流程图、记录关键决策，回看某次汇报用过的文件。
 
-[下载 Windows x64 安装版](https://github.com/gworldmamy-maker/FolioTrace/releases/download/v1.14.1/FolioTrace-1.14.1-setup.exe) · [下载免安装版](https://github.com/gworldmamy-maker/FolioTrace/releases/download/v1.14.1/FolioTrace-1.14.1-windows-x64.zip) · [最新发布](https://github.com/gworldmamy-maker/FolioTrace/releases/latest) · [使用指南](docs/使用指南.md) · [接入 AI Agent](docs/Agent接入.md)
+[下载 Windows x64 安装版](https://github.com/gworldmamy-maker/FolioTrace/releases/download/v1.15.1/FolioTrace-1.15.1-setup.exe) · [下载免安装版](https://github.com/gworldmamy-maker/FolioTrace/releases/download/v1.15.1/FolioTrace-1.15.1-windows-x64.zip) · [最新发布](https://github.com/gworldmamy-maker/FolioTrace/releases/latest) · [使用指南](docs/使用指南.md) · [接入 AI Agent](docs/Agent接入.md)
 
 ![项目首页，可按分类展开项目，查看置顶项目、当前阶段与最近进展](docs/images/projects.png)
 
@@ -45,6 +45,8 @@
 ### 回看一次汇报
 
 在历程里记录日期、结论和相关文件，把对外报告与内部依据分开。事件默认引用当前文件。需要保留当时的内容时，保存快照，之后可以对比版本或生成交付包。
+
+只记得文件名时，在「历程」或「版本与交付」按 Ctrl+F 搜索。选中结果后，清单会自动展开并定位到对应文件。即使原件后来改名，也可以按留存时的文件名查找快照。点击交付记录中的版本名，可回到当时使用的快照。
 
 ![项目历程中查看采样位置确认和秋季数据校验记录](docs/images/timeline.png)
 

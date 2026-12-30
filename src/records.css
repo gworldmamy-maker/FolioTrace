@@ -1,0 +1,54 @@
+/* Keep long filenames readable and controls aligned across adjacent cards. */
+.shell .page.records{--toolbar-height:66px;padding-top:0;scroll-padding-top:calc(var(--toolbar-height) + 6px);overflow-anchor:none}
+.recordTools{position:sticky;top:0;z-index:2;min-height:var(--toolbar-height);background:var(--bg);padding-inline:var(--page-inset);margin-inline:calc(-1 * var(--page-inset));border-bottom:1px solid var(--line);margin-bottom:3px}
+.recordCount{color:var(--muted);background:var(--soft);border:1px solid var(--line);border-radius:7px;min-width:24px;padding:1px 6px;text-align:center;font-variant-numeric:tabular-nums}
+.records .recordTools .quiet{color:var(--muted)}
+.records .recordTools .quiet:hover{color:var(--accent)}
+.records .timeline.noEvents{border:none;padding:0}
+.records .timeline{margin-right:0}
+.records .panel:has(.recordTitle){overflow:visible}
+.records .recordTitle{position:sticky;top:var(--toolbar-height);z-index:1;padding:7px 12px;margin:-7px -12px;background:var(--panel);min-height:48px}
+.records .recordTitle:before{content:'';position:absolute;inset:0;z-index:-1;background:var(--panel);box-shadow:0 1px var(--line),0 6px 9px -6px #101e331f;pointer-events:none}
+@supports (container-type:scroll-state){
+ .records .recordTitle{container-type:scroll-state;background:transparent}
+ .records .recordTitle:before{visibility:hidden}
+ @container scroll-state(stuck: top){.records .recordTitle:before{visibility:visible}}
+}
+.records .deliveryHead{overflow-wrap:anywhere}
+.records .deliverySource{max-width:38%;min-width:0}
+.records .toDeliveries{color:var(--accent)}
+.records .recordRow{scroll-margin-top:65px}
+.recordTitle :is(h2,b){font-size:16px;line-height:1.55;min-width:0;overflow-wrap:anywhere;flex-shrink:1;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.recordTitle .grow{flex:1 0 0}
+.recordTitle .stage{flex-shrink:0}
+.records .recordMeta{gap:4px 12px;min-height:26px;margin:2px 0 4px;color:var(--muted);font-variant-numeric:tabular-nums}
+.records .recordMeta .foldFiles{font-size:12px;gap:3px;color:var(--accent);height:26px;padding:0 6px;background:var(--soft);border-radius:7px}
+.records .foldFiles:hover{background:var(--sel)}
+.records .recordMeta .pageFolder{max-width:40%;gap:5px}
+.records .recordRow{display:grid;grid-template-columns:20px minmax(0,1fr) var(--role-width,17%) 78px max-content max-content;gap:10px;padding-block:6px;min-height:52px}
+.records .panel:not(:has(.fileRole:not(:empty))){--role-width:0px}
+.records .panel:has(.pageFolder) .recordRow{min-height:42px;padding-block:4px}
+.records .eventFile{grid-template-columns:20px minmax(0,1fr) var(--role-width,17%) var(--saved-width,128px) max-content}
+.records .event:not(:has(.eventFile select)){--saved-width:0px}
+.records .eventFile:has(.warn){grid-template-columns:20px minmax(0,1fr) var(--role-width,15%) var(--saved-width,128px) max-content max-content}
+.records .recordRow .fileSize{font-variant-numeric:tabular-nums;text-align:right;padding-right:6px}
+.records .recordRow .grow{overflow:hidden}
+.records .recordRow .grow>button{padding:0;height:22px;font-size:14px}
+.records .recordRow .grow>button:hover{background:transparent;color:var(--accent)}
+.records .recordRow .fileRole{max-width:100%;font-size:12px}
+.records .recordRow select{width:100%;text-overflow:ellipsis}
+.records .recordRow>button,.records .recordRow select{font-size:13px;height:31px}
+.records .recordRow .recordAction{color:var(--muted)}
+.records .recordRow .recordAction:hover{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+.records .recordRow:hover{background:var(--soft)}
+.records .recordRow.recordHit{background:var(--sel);box-shadow:inset 3px 0 var(--accent);border-radius:7px}
+.records .recordRow.recordHit>svg{margin-left:3px}
+.records .panel.highlight{border-color:color-mix(in srgb,var(--accent) 70%,var(--line))}
+.records .recordVersions{padding-top:9px;gap:6px}
+.records .recordVersions button{max-width:100%;height:30px;font-size:13px;background:var(--soft);border-radius:8px}
+.records .recordVersions button:hover{background:var(--sel)}
+@media(max-width:1100px){
+ .records .recordRow{gap:7px}
+ .records .recordRow>button{padding-inline:7px}
+}
+@media(max-height:710px){.shell .page.records{--toolbar-height:54px}.records .recordRow{min-height:51px;padding-block:4px}}

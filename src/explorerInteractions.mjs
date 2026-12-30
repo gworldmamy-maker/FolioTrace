@@ -54,6 +54,41 @@ export function edgeSpeed(y,height){
  return 0
 }
 export const entryKey=x=>x.children?x.key:x.id
+
+export function compactFolders(folders){
+ return folders.length>4?[folders[0],'…',...folders.slice(-2)]:folders
+}
+
+// Keep the secondary line useful for distinguishing same-name rows. An alias
+// replaces the primary label, so in that case we still show the disk name.
+export function sourceLabel(file,root,projectName=''){
+ const parts=path=>(path||'').split(/[\\/]+/).filter(Boolean)
+ const original=file.alias&&file.alias!==file.name?file.name:''
+ if(file.source){
+  return ['引用',file.ver?'历史副本':'',projectName||parts(file.p).at(-2),original].filter(Boolean).join(' · ')
+ }
+ const path=parts(file.rel)
+ path.pop()
+ const parent=root?.folder?parts(root.p).at(-1):parts(file.p).at(-2)
+ return [...compactFolders([parent,...path].filter(Boolean)),original].filter(Boolean).join(' / ')
+}
+
+// Only combine ordinary files from the exact same directory on the visible page.
+// The shortened display path alone cannot distinguish two roots or deep folders.
+export function pageFolder(files,roots){
+ if(files.length<2)return ''
+ let first
+ for(const f of files){
+  if(!f||f.source||!f.rel||f.alias&&f.alias!==f.name)return ''
+  const dir=f.rel.split(/[\\/]+/).slice(0,-1).join('/')
+  if(!f.root&&!f.origin||first&&(first.root!==f.root||first.origin!==f.origin||first.dir!==dir))return ''
+  first??={root:f.root,origin:f.origin,dir}
+ }
+ const file=files[0]
+ const root=file.origin?{folder:true,p:file.origin}:roots.find(r=>r.id===file.root)
+ return root?.folder?sourceLabel(file,root):''
+}
+
 export function selectionKeys(items,anchor,target,base,extend,toggle){
  const set=new Set(toggle?base:[])
  const key=entryKey(target)

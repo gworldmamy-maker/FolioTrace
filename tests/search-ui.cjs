@@ -35,6 +35,8 @@ module.exports=async({start,sleep,out})=>{
   assert.equal(await panel.locator('.spotChoice').count(),1)
   await input.fill('试验')
   await sleep(450)
+  await panel.getByText('6 条结果',{exact:true}).waitFor()
+  assert.equal(await panel.locator('.spotChoice .grow small').innerText(),'海上风机监测')
   await panel.screenshot({path:out+'search-compact.png'})
   assert(await panel.evaluate(p=>[p,...p.querySelectorAll('.body,.row,.line')].every(x=>x.scrollWidth<=x.clientWidth+1)))
   const track=panel.locator('.searchTypes')

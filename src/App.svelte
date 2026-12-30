@@ -1,5 +1,6 @@
 <script>
  import {slide} from './slide.mjs'
+ import {sourceLabel,pageFolder} from './explorerInteractions.mjs'
  import {onMount,tick,mount,unmount} from 'svelte'
  import {sketchBook} from './sketch.mjs'
  import {colors} from './themes'
@@ -44,7 +45,17 @@
  $: night=skin.mode==='跟随系统'?osDark:skin.mode?skin.mode==='深色':!!skin.dark
  const catColors=['#448f80','#bc8552','#7489c4','#9b78c8','#d06582','#359dc2','#78955e','#888e9d']
  const batchSize=25
- let pages={},batchPage=0
+ let pages={},batchPage=0,folded={},recordHit='',searchCategory=0
+ function toggleRecord(id){folded={...folded,[id]:!folded[id]}}
+ function toggleGroup(rows,collapse){
+  const next={...folded}
+  for(const row of rows)if(row.items.length)next[row.id]=collapse
+  folded=next
+ }
+ function eventOrder(a,b,desc=true){
+  if(!a.date||!b.date)return !a.date&&!b.date?b.recorded-a.recorded:a.date?-1:1
+  return (desc?-1:1)*a.date.localeCompare(b.date)||b.recorded-a.recorded
+ }
  $: picked=new Set(picks)
  $: catalog=indexFiles(files)
  $: snapshots=new Map(versions.map(v=>[v.id,new Set(v.items.map(i=>i.id))]))
@@ -276,6 +287,7 @@
  $: if(selected&&!existing.has(selected))selected=''
  $: if(checked.some(id=>!existing.has(id)))checked=checked.filter(id=>existing.has(id))
  $: pv=versions.filter(v=>v.pid===pid)
+ $: deliveries=pid?data.exports.filter(x=>x.pid===pid):[]
  $: current=pf.find(a=>a.id===selected)
  $: tree=cat?[cat,...flatten(data.cats,cat).map(c=>c.id)]:[]
  $: cards=projects.filter(a=>page==='已移除'?a.removed:!a.removed&&!!a.archived===(page==='已归档')&&(!cat||tree.includes(a.cat))).sort((a,b)=>Number(!!b.pin)-Number(!!a.pin)||(order==='名称'?a.name.localeCompare(b.name,'zh-CN'):order==='创建时间'?b.created-a.created:(b.visited||b.created)-(a.visited||a.created)))
@@ -284,7 +296,10 @@
   const a=catalog.byProject.get(x.pid)?.get(x.id)
   return a&&!a.hidden&&available(a,x.ver)&&projects.some(pr=>pr.id===x.pid&&!pr.removed)
  })
- $: history=p?.events.filter(e=>filter==='已移除'?e.removed:!e.removed&&(!filter||e.type===filter)).sort((a,b)=>!a.date&&!b.date?b.recorded-a.recorded:!a.date?1:!b.date?-1:(sortDesc?-1:1)*a.date.localeCompare(b.date)||b.recorded-a.recorded)||[]
+ $: history=p?.events.filter(e=>tab===3&&filter==='已移除'?e.removed:!e.removed&&(tab!==3||!filter||e.type===filter)).sort((a,b)=>eventOrder(a,b,tab!==3||sortDesc))||[]
+ $: records=tab===3?history:pv
+ $: allFolded=records.every(row=>!row.items.length||folded[row.id])
+ $: foldable=records.filter(row=>row.items.length).length
  $: allPub=Array.from(new Set(data?.public||[])).map(id=>catalog.byId.get(id)).filter(a=>a&&!a.hidden&&available(a))
  $: pool=['关联资料','引用已有资料','建立关系','选择快照资料'].includes(modal)?browsable.filter(x=>(modal==='引用已有资料'?x.pid!==pid&&!project(x.pid)?.removed&&!existing.has(x.id):x.pid===pid&&x.id!==draft.exclude)&&match(query,x.name,x.alias,x.tags,x.rel,project(x.pid)?.name,data.public.includes(x.id)?'公共资料':'')):[]
  function project(id){return data.projects.find(x=>x.id===id)}
@@ -300,7 +315,9 @@
  function location(){
   const board=pid&&tab===2?agentView?.selection():null
   const directory=pid&&tab===1?filesView?.locationState():undefined
-  return {pid,page,cat,tab,selected,focusEvent,activeV,directory,boardId:board?.board_id,nodeId:board?.node_ids[0]}
+  const record=pid&&(tab===3||tab===4)?{filter,sortDesc,folded,pages,recordHit}:undefined
+  const scroll=document.querySelector('main > section.page')?.scrollTop
+  return {pid,page,cat,tab,selected,focusEvent,activeV,directory,boardId:board?.board_id,nodeId:board?.node_ids[0],record,scroll}
  }
  function remember(){
  if(jumping)return
@@ -316,24 +333,38 @@
   const target=dest.pid&&project(dest.pid)
   jumping=true
   try{
-   if(!target||target.removed){home(dest.page,cats.some(c=>c.id===dest.cat)?dest.cat:'');return}
+   if(!target||target.removed){
+    home(dest.page,cats.some(c=>c.id===dest.cat)?dest.cat:'')
+    if(!dest.pid)await restoreScroll(dest)
+    return
+   }
    if(dest.tab===2){
     const board=target.boards.find(b=>b.id===dest.boardId)
     boardRequest={boardId:board?.id||target.boards[0]?.id,nodeId:board?dest.nodeId:''}
    }
-   const id=dest.tab===1&&!dest.directory?dest.selected:dest.tab===3?dest.focusEvent:dest.tab===4?dest.activeV:''
-   go(dest.pid,dest.tab,id).catch(failure)
+   const id=dest.tab===1&&!dest.directory?dest.selected:''
+   const pending=go(dest.pid,dest.tab,id)
+   if(dest.record){
+    ;({filter,sortDesc,folded,pages,recordHit}=dest.record)
+    focusEvent=dest.focusEvent;activeV=dest.activeV
+   }
+   pending.catch(failure)
   }finally{jumping=false}
+  if(dest.scroll!=null)await restoreScroll(dest)
   if(dest.directory){
    await tick()
    if(pid===dest.pid&&tab===1)await filesView?.restoreLocation(dest.directory)
   }
  }
+ async function restoreScroll(dest){
+  await tick()
+  if(pid===dest.pid&&(!pid||tab===dest.tab))document.querySelector('main > section.page')?.scrollTo({top:dest.scroll||0,behavior:'instant'})
+ }
  function home(label='全部项目',c=''){
  if(pid||label!==page||cat!==c)remember()
  expanded=false;pid='';cat=c;page=label;selected='';checked=[];modal='';context=null
  }
- async function go(id,view,id2=''){
+ async function go(id,view,id2='',itemId=''){
  let a=project(id);if(!a)return
  if(a.removed)return confirmBox('恢复项目','“'+a.name+'”已移除。恢复并打开此项目？',async()=>{await restoreProject(a);go(id,view,id2)})
  if(view===1&&id2){
@@ -352,10 +383,29 @@
  expanded=false
  if(id!==pid||view!==tab||id2)remember()
  pid=id;page='全部项目';tab=view??a.view??0;selected=tab===1?id2:'';focusEvent=tab===3?id2:'';activeV=tab===4?id2:'';filter='';checked=[];modal='';context=null
- a.visited=Date.now();a.view=tab;data=data;await save()
- if(id2)await jump(id2)
+ recordHit=''
+ if(id2&&(tab===3||tab===4)){
+  if(folded[id2])toggleRecord(id2)
+  if(itemId){
+   const record=tab===3?a.events.find(e=>e.id===id2):versions.find(v=>v.pid===id&&v.id===id2)
+   const pos=record?.items.findIndex(i=>i.id===itemId)??-1
+   if(pos>=0){pages={...pages,[id2]:Math.floor(pos/batchSize)};recordHit=itemId}
+  }
  }
- async function jump(id){await tick();document.getElementById('item'+id)?.scrollIntoView({block:'center'})}
+ a.visited=Date.now();a.view=tab;data=data;await save()
+ if(id2&&id===pid&&view===tab)await jump(id2)
+ }
+ async function jump(id){
+  await tick()
+  const record=document.getElementById('item'+id)
+  const hit=record?.querySelector('.recordHit')
+  if(!record)return
+  const area=record.closest('.page')
+  const room=area?area.clientHeight-(area.querySelector('.recordTools')?.offsetHeight||0)-16:0
+  const tall=record.clientHeight>room
+  const target=tall&&hit?hit:record
+  target.scrollIntoView({block:!hit&&tall?'start':'center',behavior:'instant'})
+ }
  async function goFolder(key,boardId,nodeId){
   const id=pid
   if(boardId)boardRequest={boardId,nodeId}
@@ -363,7 +413,7 @@
   await tick()
   if(pid===id&&tab===1)await filesView?.openDirectory(key)
  }
- function changeTab(i){if(i!==tab){remember();checked=[];selected=''}tab=i;p.view=i;filter='';save()}
+ function changeTab(i){if(i!==tab){remember();checked=[];selected='';recordHit=''}tab=i;p.view=i;filter='';save()}
  async function update(a,key,value){a[key]=value;data=data;await save()}
  let allowBlank=false
  function promptBox(label,value,cb,desc='',blank=false){
@@ -587,23 +637,23 @@
  if(form.date&&form.date>today())return notify('发生日期不能晚于今天')
  form.retro=!!form.retro||!form.date||form.date<fmt(form.recorded)
  p.events=[{...form,items:eventItems},...p.events.filter(e=>e.id!==form.id)]
- pages={...pages,[form.id]:0};focusEvent=form.id;filter='';modal='';changeTab(3);await jump(form.id)
+ pages={...pages,[form.id]:0};folded={...folded,[form.id]:false};recordHit='';focusEvent=form.id;filter='';modal='';changeTab(3);await jump(form.id)
  }
  function snap(e=null,ids=[]){
  form={title:e?.title||'版本 '+(pv.length+1),eventId:e?.id||''};batchPage=0;eventItems=e?structuredClone(e.items):ids.map(item);modal='保存快照';focus()
  }
  async function commitSnap(){
  let v=await task('保存并校验快照','snapshot',pid,form.title,form.eventId,eventItems)
- await reload(false);modal='';activeV=v.id;changeTab(4);await jump(v.id)
+ await reload(false);modal='';recordHit='';activeV=v.id;changeTab(4);await jump(v.id)
  }
  function deliver(v){batchPage=0;draft=v;picks=v.items.filter(a=>!a.source&&!a.formerSource&&a.role==='对外文件').map(a=>a.id);modal='生成交付包'}
- function find(){query='';modal='搜索'}
+ function find(category=0){searchCategory=typeof category==='number'?category:0;query='';modal='搜索'}
  function openResult(r){
   if(r.view===2){
    if(pid===r.pid&&tab===2&&!r.id)remember()
    boardRequest={boardId:r.boardId,nodeId:r.id}
   }
-  return go(r.pid,r.view,r.id)
+  return go(r.pid,r.view,r.id,r.itemId)
  }
  function keys(e){
  if(e.defaultPrevented||e.isComposing||e.keyCode===229)return
@@ -631,9 +681,10 @@
  return
  }
  if(busy||!ready)return
- if(e.key==='Escape'&&agentPanel){agentPanel=false;return}
+ if(e.key==='Escape'&&agentPanel&&!modal){agentPanel=false;return}
  if(e.key==='Escape'){if(expanded&&!modal)expanded=false;else close();return}
  if(!modal&&e.altKey&&['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();navigate(e.key==='ArrowRight');return}
+ if(!modal&&e.ctrlKey&&pid&&(tab===3||tab===4)&&e.key.toLowerCase()==='f'){e.preventDefault();find(tab+1);return}
  if(!modal&&e.ctrlKey&&pid&&/^[1-5]$/.test(e.key)){e.preventDefault();changeTab(+e.key-1);return}
  if(!modal&&e.ctrlKey&&e.key===','){e.preventDefault();settings();return}
  if(e.ctrlKey&&e.key.toLowerCase()==='k'&&!modal){e.preventDefault();find()}
@@ -1020,50 +1071,76 @@
  {:else if tab===2}
  <Board {goFolder} {detachRoot} {directories} {watching} {binding} bind:this={agentView} {boardRequest} {menuAt} {confirmBox} {p} roots={visibleRoots} {relocate} pf={references} onlineFiles={pf} {data} {save} {inspect} {go} {relate} {reference} {promptBox} {notify} {versions} {openFile}/>
  {:else if tab===3}
- <section class="page"><div class="row"><h2>项目历程</h2><div class="grow"></div><select bind:value={filter}><option value="">所有事件</option>{#each etypes as t}<option>{t}</option>{/each}<option>已移除</option></select><button onclick={()=>sortDesc=!sortDesc}>{sortDesc?'从新到旧 ↓':'从旧到新 ↑'}</button></div>
+ <section class="page records"><div class="row recordTools"><h2>项目历程</h2>{@render recordActions('事件')}<select aria-label="筛选事件类型" bind:value={filter}><option value="">所有事件</option>{#each etypes as t}<option>{t}</option>{/each}<option>已移除</option></select><button onclick={()=>sortDesc=!sortDesc}>{sortDesc?'从新到旧 ↓':'从旧到新 ↑'}</button></div>
  {#if p.research?.length}<Study entries={p.research} pf={references} {inspect} boards={p.boards} {openBoard} {focusEvent}/>{/if}
- {#if history.length||!p.research?.length||filter}<div class="timeline">
+ {#if history.length||!p.research?.length||filter}<div class="timeline" class:noEvents={!history.length}>
  {#each history as e,i}
  {@const eventPage=pages[e.id]||0}
+ {@const items=folded[e.id]?[]:e.items.slice(eventPage*batchSize,(eventPage+1)*batchSize)}
+ {@const sources=items.map(i=>catalog.byProject.get(pid)?.get(i.id)||catalog.byId.get(i.id))}
+ {@const folder=pageFolder(sources,p.roots)}
  {@const evs=pv.filter(v=>v.eventId===e.id)}
  {#if !i||e.date.slice(0,7)!==history[i-1].date.slice(0,7)}<h3>{e.date.slice(0,7)||'日期待确认'}</h3>{/if}
  <div id={'item'+e.id} class="panel pad event" oncontextmenu={ev=>eventMenu(ev,e)} class:highlight={focusEvent===e.id}>
- <div class="row wrap"><span class="stage">{e.type}</span><h2>{e.title}</h2><div class="grow"></div>{#if e.removed}<button onclick={()=>update(e,'removed',false)}>恢复事件</button>{:else}<button onclick={()=>snap(e)}><Icon name="Boxes"/>保存快照</button><button title="编辑" onclick={()=>eventEdit(e)}><Icon name="Pencil"/></button>{/if}<button title="事件操作" class="quiet" onclick={ev=>eventMenu(ev,e)}><Icon name="MoreHorizontal"/></button></div>
- <small>发生于 {e.date||'日期待确认'}　·　{e.retro?'补录':'记录'}于 {fmt(e.recorded,true)}　{e.tags}</small>
+ <div class="row recordTitle"><span class="stage">{e.type}</span><h2 title={e.title}>{e.title}</h2><div class="grow"></div>{#if e.removed}<button onclick={()=>update(e,'removed',false)}>恢复事件</button>{:else}<button onclick={()=>snap(e)}><Icon name="Boxes"/>保存快照</button><button title="编辑" onclick={()=>eventEdit(e)}><Icon name="Pencil"/></button>{/if}<button title="事件操作" class="quiet" onclick={ev=>eventMenu(ev,e)}><Icon name="MoreHorizontal"/></button></div>
+ <div class="row wrap recordMeta">
+ <small title={e.recorded?'记录于 '+fmt(e.recorded,true):''}>{e.date||'日期待确认'}</small>
+ {#if e.retro||e.recorded&&e.date!==fmt(e.recorded)}<small>{e.retro?'补录':'记录'}于 {fmt(e.recorded,true)}</small>{/if}
+ {#if e.tags}<small class="ellipsis" title={e.tags}>{e.tags}</small>{/if}
+ {@render foldButton(e,folder)}</div>
  {#if e.note}<p>{e.note}</p>{/if}
  
+ {#if !folded[e.id]}
  {@render pager(e.items.length,eventPage,n=>pages={...pages,[e.id]:n})}
- {#each e.items.slice(eventPage*batchSize,(eventPage+1)*batchSize) as i}
- {@const a=catalog.byProject.get(pid)?.get(i.id)||catalog.byId.get(i.id)}
+ {#each items as i,j}
+ {@const a=sources[j]}
  {@const saved=evs.filter(v=>snapshots.get(v.id).has(i.id))}
- {#if a}<div class="line" oncontextmenu={ev=>e.removed?eventMenu(ev,e):otherFileMenu(ev,a,'event',i.ver)}><FileIcon name={a.name}/><div class="grow"><button class="quiet ellipsis" style="max-width:100%" title={a.p} onclick={()=>go(pid,1,i.id)}>{a.alias||a.name}</button><div class="small ellipsis" title={a.p}>{sourcePath(p.roots.find(r=>r.id===a.root)?.p,a.rel)}</div></div><small>{i.role}　{i.locator}</small>
- {#if saved.length||i.ver}<select aria-label="查看留存版本" style="max-width:34%" value="" onchange={e=>{let id=e.target.value;e.target.value='';if(id)inspect(a,id)}}>
- <option value="">查看已存版本 · {saved.length+(i.ver?1:0)}</option>
+ {@const hit=focusEvent===e.id&&recordHit===i.id}
+ {#if a}<div class="line recordRow eventFile" class:recordHit={hit} oncontextmenu={ev=>e.removed?eventMenu(ev,e):otherFileMenu(ev,a,'event',i.ver)}>
+ <FileIcon name={a.name}/><div class="grow"><button class="quiet ellipsis" style="max-width:100%" title={[a.p,i.role,i.locator].filter(Boolean).join('\n')} onclick={()=>go(pid,1,i.id)}>{a.alias||a.name}</button>
+ {#if !folder}<div class="small ellipsis" title={a.p}>{sourceLabel(a,p.roots.find(r=>r.id===a.root),a.source&&project(a.source)?.name)}</div>{/if}</div>
+ {@render fileRole(i,hit)}
+ {#if saved.length||i.ver}<select aria-label="查看留存版本" value="" onchange={e=>{let id=e.target.value;e.target.value='';if(id)inspect(a,id)}}>
+ <option value="">留存版本 · {saved.length+(i.ver?1:0)}</option>
  {#if i.ver}{@const v=versions.find(x=>x.id===i.ver)}<option value={i.ver}>指定版本 · {v?.title} · {fmt(v?.time,true)}</option>{/if}
  {#each saved as v}<option value={v.id}>{v.retro?'补录':'留存'} · {v.title} · {fmt(v.time,true)}</option>{/each}</select>
- {:else}<small title="修改原件前保存快照，可保留当前内容">仅关联当前文件</small>{/if}
- {#if missingOriginal(a)}<small class="warn">找不到原件</small><button onclick={()=>relocate(null,a)}>重新定位</button>{:else}<button onclick={()=>inspect(a,null)}>当前文件</button>{/if}</div>{/if}
+ {:else}<span></span>{/if}
+ {#if missingOriginal(a)}<small class="warn">找不到原件</small><button onclick={()=>relocate(null,a)}>重新定位</button>{:else}<button class="quiet recordAction" title={saved.length||i.ver?'查看当前文件':'仅关联当前文件，未留存快照'} onclick={()=>inspect(a,null)}>当前文件</button>{/if}</div>{/if}
  {/each}
- <div class="row wrap">{#each evs as v}<button class="quiet accent" onclick={()=>go(pid,4,v.id)}><Icon name="Boxes"/>{v.title} · {v.retro?'事后补录 · 当前副本':'留存'}　{fmt(v.time,true)}</button>{/each}</div>
+ {/if}
+ {#if evs.length}<div class="row wrap recordVersions">{#each evs as v}<button class="quiet accent" title={v.title+' · '+(v.retro?'事后补录 · 当前副本':'留存')+' · '+fmt(v.time,true)} onclick={()=>go(pid,4,v.id)}><Icon name="Boxes" size={15}/><span class="ellipsis">{v.title}</span><small>{v.retro?'补录 · ':''}{fmt(v.time)}</small></button>{/each}</div>{/if}
  </div>
- {:else}<div class="empty"><Icon name="History" size={32}/>还没有符合条件的事件<button onclick={()=>eventEdit()}>记录事件</button></div>{/each}
+ {:else}<div class="empty"><Icon name="History" size={32}/>{#if filter}{filter==='已移除'?'没有已移除的事件':'没有符合条件的事件'}<button onclick={()=>filter=''}>查看所有事件</button>{:else}还没有记录事件<button onclick={()=>eventEdit()}>记录事件</button>{/if}</div>{/each}
  </div>{/if}</section>
  {:else}
- <section class="page"><div class="row"><h2>版本留存</h2><div class="grow"></div>
+ <section class="page records"><div class="row recordTools"><h2>版本留存</h2>{@render recordActions('版本')}
  <button disabled={pv.length<2} onclick={()=>{onlyChanges=false;draft={a:pv[1].id,b:pv[0].id};modal='比较版本'}}>比较版本</button><button onclick={()=>snap()}><Icon name="Plus"/>保存快照</button></div>
- {#each pv as v}{@const versionPage=pages[v.id]||0}<div class="panel pad block" oncontextmenu={e=>versionMenu(e,v)} id={'item'+v.id} class:highlight={v.id===activeV}>
- <div class="row wrap"><b>{v.title}</b><small>{fmt(v.time,true)} 留存 · {v.items.length} 份</small><div class="grow"></div><button onclick={()=>verify(v)}>校验</button><button class:primary={activeV===v.id} onclick={()=>deliver(v)}><Icon name="Download"/>生成交付包</button></div>
- {#if v.retro}<p class="warn">事后补录 · 当前副本　事件日期 {v.occurred||'待确认'}</p>{/if}
+ {#each pv as v}
+ {@const versionPage=pages[v.id]||0}
+ {@const items=folded[v.id]?[]:v.items.slice(versionPage*batchSize,(versionPage+1)*batchSize)}
+ {@const folder=pageFolder(items,p.roots)}
+ <div class="panel pad block" oncontextmenu={e=>versionMenu(e,v)} id={'item'+v.id} class:highlight={v.id===activeV}>
+ <div class="row recordTitle"><b title={v.title}>{v.title}</b><div class="grow"></div><button onclick={()=>verify(v)}>校验</button><button class:primary={activeV===v.id} onclick={()=>deliver(v)}><Icon name="Download"/>生成交付包</button></div>
+ <div class="row wrap recordMeta"><small title="留存时间">{fmt(v.time,true)}</small>{#if v.retro}<small class="warn">事后补录 · 当前副本　事件日期 {v.occurred||'待确认'}</small>{/if}
+ {@render foldButton(v,folder)}</div>
+ {#if !folded[v.id]}
  
  {@render pager(v.items.length,versionPage,n=>pages={...pages,[v.id]:n})}
- {#each v.items.slice(versionPage*batchSize,(versionPage+1)*batchSize) as a}
+ {#each items as a}
  {@const original=catalog.byProject.get(pid)?.get(a.id)||catalog.byId.get(a.id)}
- <div class="line" oncontextmenu={ev=>otherFileMenu(ev,original,'version',v.id)}><FileIcon name={a.name}/><div class="grow ellipsis" title={a.origin}><div>{a.name}</div><small>{sourcePath(a.origin,a.rel)}</small></div><small>{a.role}　{a.locator}</small><div class="grow"></div><small>{size(a.size)}</small>
- <button onclick={()=>inspect({...original,name:a.name,size:a.size},v.id)}>查看副本</button>{#if missingOriginal(original)}<button onclick={()=>relocate(null,original)}>重新定位原件</button>{:else}<button onclick={()=>inspect(original,null)}>当前文件</button>{/if}</div>{/each}
+ {@const hit=activeV===v.id&&recordHit===a.id}
+ <div class="line recordRow versionFile" class:recordHit={hit} oncontextmenu={ev=>otherFileMenu(ev,original,'version',v.id)}>
+ <FileIcon name={a.name}/><div class="grow" title={[sourcePath(a.origin,a.rel),a.role,a.locator].filter(Boolean).join('\n')}><div class="ellipsis">{a.name}</div>
+ {#if !folder}<div class="small ellipsis">{sourceLabel({...a,p:a.origin},{folder:base(a.origin)!==a.rel,p:a.origin},a.source&&project(a.source)?.name)}</div>{/if}</div>
+ {@render fileRole(a,hit)}<small class="fileSize">{size(a.size)}</small>
+ <button class="quiet recordAction accent" onclick={()=>inspect({...original,name:a.name,size:a.size},v.id)}>查看副本</button>{#if missingOriginal(original)}<button onclick={()=>relocate(null,original)}>重新定位原件</button>{:else}<button class="quiet recordAction" onclick={()=>inspect(original,null)}>当前文件</button>{/if}</div>{/each}
+ {/if}
  </div>{:else}<div class="empty"><Icon name="Boxes" size={32}/>保存快照后，可在此比较版本和生成交付包。</div>{/each}
- <div class="section-title">交付记录</div>
- {#each data.exports.filter(x=>x.pid===pid) as r}
- <div class="panel pad block" oncontextmenu={e=>deliveryMenu(e,r)}><div class="row"><b>已生成交付包</b><small>{fmt(r.time,true)} · {r.files.length} 份</small><div class="grow"></div>
+ <div class="section-title" id="deliveryHistory">交付记录</div>
+ {#each deliveries as r}
+ {@const linked=pv.find(v=>v.id===r.vid)}
+ <div class="panel pad block" oncontextmenu={e=>deliveryMenu(e,r)}><div class="row wrap deliveryHead"><b>已生成交付包</b><small>{fmt(r.time,true)} · {r.files.length} 份</small>
+ {#if linked}<button class="quiet accent deliverySource" onclick={()=>go(pid,4,linked.id)} title={'查看来源版本 · '+linked.title}><Icon name="Boxes" size={15}/><span class="ellipsis">{linked.title}</span><Icon name="ArrowUpRight" size={14}/></button>{/if}<div class="grow"></div>
  {#if r.date}{r.date} 已交付给 {r.recipient}<button title="交付操作" onclick={e=>deliveryMenu(e,r)}><Icon name="MoreHorizontal"/></button>{:else}<button onclick={()=>delivery(r)}>确认实际交付</button>{/if}</div><p class="path">{r.out}</p>
  <details><summary>对外清单</summary>{#each r.files as x}<p>{x.path}　{size(x.bytes)}</p>{/each}</details></div>
  {:else}<small>尚未生成交付包</small>{/each}</section>
@@ -1071,6 +1148,23 @@
  {/key}
  {/if}
 </main>
+{#snippet recordActions(kind)}
+ <small class="recordCount">{records.length}</small>
+ <div class="grow"></div>
+ {#if tab===4&&deliveries.length}<button class="quiet toDeliveries" onclick={()=>document.getElementById('deliveryHistory')?.scrollIntoView({block:'start'})} title="跳到交付记录"><Icon name="PackageCheck" size={16}/>交付记录</button>{/if}
+ <button class="quiet findRecord" title={'查找'+kind+'或文件名 (Ctrl+F)'} onclick={()=>find(tab+1)}><Icon name="Search" size={16}/>查找{kind}</button>
+ {#if foldable>1}<button class="quiet foldGroup" title={allFolded?'展开所有资料清单':'收起所有资料清单'} onclick={()=>toggleGroup(records,!allFolded)}><Icon name={allFolded?'ChevronsUpDown':'ChevronsDownUp'} size={17}/></button>{/if}
+{/snippet}
+{#snippet fileRole(item,hit)}
+ {@const role=item.role==='内部依据'&&!hit?'':item.role}
+ <small class="fileRole ellipsis" title={[item.role,item.locator].filter(Boolean).join(' · ')}>{[role,item.locator].filter(Boolean).join(' · ')}</small>
+{/snippet}
+{#snippet foldButton(r,folder)}
+ {#if r.items.length}
+ <button class="quiet foldFiles" title={folded[r.id]?'展开资料清单':'收起资料清单'} aria-expanded={!folded[r.id]} onclick={()=>toggleRecord(r.id)}><Icon name={folded[r.id]?'ChevronRight':'ChevronDown'} size={14}/>{r.items.length} 份资料</button>
+ {#if folder}<small class="row pageFolder" title={'本页来源目录 · '+folder}><Icon name="Folder" size={14}/><span class="ellipsis">{folder}</span></small>{/if}
+ {/if}
+{/snippet}
 {#snippet recentRows(rows)}
  <div class="panel">{#each rows as r}
  {@const a=file(r.id,r.pid)}
@@ -1157,7 +1251,7 @@
  <button onclick={()=>go(draft.pid,1,draft.id)}>查看关联</button>{/if}
  {#if (ver||!missingOriginal(draft))&&/\.(pdf|txt|png|jpe?g|webp|docx?|pptx?|xlsx?|csv|dwg|dxf|step|stp|sldprt|sldasm|slx|ame|mat)$/i.test(item?.name||draft.name)}<button class="primary" onclick={()=>openFile(draft,'',ver)}>{ver?'打开临时副本':'打开当前文件'}</button>{/if}</footer>
  {:else if modal==='搜索'}
- <SearchPanel {projects} {files} {versions} {pid} {query} open={openResult}/>
+ <SearchPanel initialCategory={searchCategory} {projects} {files} {versions} {pid} {query} open={openResult}/>
  {:else if modal==='记录事件'||modal==='保存快照'}
  {@const eventMode=modal==='记录事件'}
  <div class="row">{#if eventMode}<select bind:value={form.type}>{#each etypes as t}<option>{t}</option>{/each}</select>{/if}<input class="grow" bind:value={form.title} bind:this={searchBox} placeholder={eventMode?'事件标题，例如第二轮汇报':'版本名称'}/></div>

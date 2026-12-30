@@ -27,12 +27,15 @@ async function test(){
    }`},
   bundle:true,write:false,conditions:['browser'],plugins:[{name:'preview',setup(build){
    build.onLoad({filter:/\.svelte$/},({path})=>({contents:compile(fs.readFileSync(path,'utf8'),{filename:path,css:'injected'}).js.code}))
-   build.onResolve({filter:/^pdfjs-dist/},args=>({path:args.path,external:true}))
+   build.onResolve({filter:/^pdfjs-dist\/.*\?url$/},args=>({path:args.path.slice(0,-4),namespace:'worker'}))
+   build.onLoad({filter:/.*/,namespace:'worker'},({path})=>({
+    contents:'export default URL.createObjectURL(new Blob(['+JSON.stringify(fs.readFileSync(require.resolve(path),'utf8'))+'],{type:"text/javascript"}))'
+   }))
   }}]
  })
  const browser=await chromium.launch({channel:'msedge',headless:true})
  try{
-  const page=await browser.newPage({viewport:{width:1050,height:750}})
+  const page=await browser.newPage({viewport:{width:1050,height:750},deviceScaleFactor:2})
   const errors=[]
   page.on('pageerror',e=>errors.push(e))
   page.setDefaultTimeout(4000)
@@ -45,6 +48,8 @@ async function test(){
    window.samples={
     md:{markdown:true,canRecode:true,text:'**变形**曲线 [A]+\n\n'+'背景\n\n'.repeat(40)+'变形曲线 [a]+'},
     sheet:{office:{type:'sheets',pages:['A','B'].map(name=>({name,colNames:['A','B'],first:1,rows:[[name,'目标']]}))}},
+    wide:{office:{type:'sheets',pages:[{name:'宽表',colNames:[...'ABCDEFGHIJKLMNO'],first:101,
+      rows:Array.from({length:80},(_,i)=>Array.from({length:15},(_,j)=>i===58&&j===9?'目标数值':'1234567890'))}]}},
     photo:{width:1620,height:1320,url:canvas.toDataURL()},
     many:{text:'甲'.repeat(501)},
     code:{text:'~~~\n'+'line\n'.repeat(64)+'0'.repeat(200)+'target\n~~~',markdown:true},
@@ -92,6 +97,68 @@ async function test(){
   await find.fill('B')
   await loc('[title="下一项"]').click()
   await loc('.findBar small').filter({hasText:'1 / 2'}).waitFor()
+  await page.evaluate(()=>window.openPreview('wide','matrix.xlsx'))
+  await loc('.sheet').waitFor()
+  await press('Control+f')
+  await find.fill('目标')
+  await loc('.findBar small').filter({hasText:'1 / 1'}).waitFor()
+  const sheet=loc('.sheet')
+  const sheetCheck=()=>sheet.evaluate(area=>{
+   const first=area.querySelector('thead th').getBoundingClientRect()
+   const hit=[...CSS.highlights.get('folio-citation')][0].getBoundingClientRect()
+   const box=area.getBoundingClientRect()
+   const earlier=area.querySelector('tbody th').getBoundingClientRect()
+   return area.scrollTop>0&&area.scrollLeft>0&&earlier.bottom<box.top&&
+    Math.abs(first.top-box.top)<1&&Math.abs(first.left-box.left)<1&&
+    hit.left>=first.right&&hit.right<=box.left+area.clientWidth&&hit.top>=first.bottom&&hit.bottom<=box.top+area.clientHeight
+  })
+  assert(await sheetCheck(),'Matched cell or frozen headings hidden')
+  assert.deepEqual(await loc('th[data-found]').allTextContents(),['J','159'])
+  assert(await loc('th[data-found]').evaluateAll(nodes=>nodes.every(th=>{
+   const normal=th.closest('table').querySelector('th[scope="'+th.scope+'"]:not([data-found])')
+   const a=getComputedStyle(th),b=getComputedStyle(normal)
+   return a.backgroundColor!==b.backgroundColor&&a.color!==b.color
+  })),'Matched row and column must visibly differ from adjacent headings')
+  await sheet.evaluate(area=>area.scrollLeft+=28)
+  await press('Enter')
+  assert(await sheetCheck(),'Result under sticky row numbers was not revealed')
+  await press('Escape')
+  assert.equal(await loc('th[data-found]').count(),0)
+  console.log('PASS frozen sheet headings and two-axis search navigation')
+
+  const pdf=new (require('@napi-rs/canvas').PDFDocument)()
+  for(const [w,h] of [[4200,6000],[1200,600]]){
+   const ctx=pdf.beginPage(w,h)
+   ctx.fillStyle='#336655';ctx.fillRect(0,0,w,h);pdf.endPage()
+  }
+  await page.evaluate(bytes=>{
+   window.samples.pdf={pdf:Uint8Array.from(bytes)}
+   return window.openPreview('pdf','demo.pdf')
+  },[...pdf.close()])
+  const canvas=loc('.preview canvas'),scroll=loc('.preview .scroll')
+  await page.waitForFunction(()=>document.querySelector('.preview canvas')?.width>1150)
+  assert(await canvas.evaluate(c=>c.width*c.height<=6000000&&c.height<=4000))
+  const first=await canvas.boundingBox()
+  const anchor=[Math.round(first.x+first.width*.59),Math.round(first.y+first.height*.77)]
+  const u=(anchor[0]-first.x)/first.width,v=(anchor[1]-first.y)/first.height
+  await page.mouse.click(...anchor)
+  await loc('canvas.real').waitFor()
+  const second=await canvas.boundingBox()
+  assert(Math.abs(second.x+second.width*u-anchor[0])<2&&Math.abs(second.y+second.height*v-anchor[1])<2,'Zoom drift '+JSON.stringify({first,second,anchor,box:await scroll.boundingBox()}))
+  const offset=()=>scroll.evaluate(s=>[s.scrollLeft,s.scrollTop])
+  const start=await offset()
+  await page.mouse.down()
+  await page.mouse.move(anchor[0]-36,anchor[1]-45,{steps:5})
+  await page.mouse.up()
+  assert.equal(await loc('canvas.real').count(),1)
+  const end=await offset()
+  assert(Math.abs(end[0]-start[0]-36)<2&&Math.abs(end[1]-start[1]-45)<2)
+  await press('ArrowRight')
+  await page.waitForFunction(()=>document.querySelector('.preview canvas')?.width>document.querySelector('.preview canvas')?.height)
+  assert.deepEqual(await offset(),[0,0])
+  await page.getByLabel('适应窗口',{exact:true}).click()
+  assert(await scroll.evaluate(s=>s.clientWidth===s.scrollWidth&&s.clientHeight===s.scrollHeight))
+  console.log('PASS PDF high DPI limit, zoom anchor, pan, page reset and fit')
   await page.evaluate(()=>window.openPreview('many','many.txt'))
   await page.getByLabel('在预览中查找').click()
   await find.fill('甲')
@@ -108,6 +175,11 @@ async function test(){
   const pos=()=>box.evaluate(e=>[e.scrollLeft,e.scrollTop])
   const fits=()=>box.evaluate(e=>e.scrollWidth===e.clientWidth&&e.scrollHeight===e.clientHeight)
   assert(await fits())
+  await photo.hover()
+  await page.mouse.down()
+  await page.mouse.move(380,310,{steps:4})
+  await page.mouse.up()
+  assert.equal(await loc('img.manual').count(),0,'Dragging a fitted image triggered click-to-zoom')
   await photo.click()
   await loc('img.manual').waitFor()
   assert.equal(await photo.evaluate(e=>e.clientWidth),1620)

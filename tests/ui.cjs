@@ -49,6 +49,8 @@ async function testNative(){
  console.log('PASS native selection, estimate, scan, source preview, restart')
 }
 async function run(){
+ if(process.argv.includes('board-viewport'))return require('./board-viewport-ui.cjs')({start,stop,sleep,out})
+ if(process.argv.includes('records'))return require('./records-ui.cjs')({start,stop,sleep,out})
  if(process.argv.includes('edge-pan'))return require('./edge-pan.cjs')({start,stop,sleep,out})
  if(process.argv.includes('sketch'))return require('./sketch-ui.cjs')({start,stop,sleep,out})
  if(process.argv.includes('quiet'))return require('./quiet.cjs')({start,stop,sleep,out})

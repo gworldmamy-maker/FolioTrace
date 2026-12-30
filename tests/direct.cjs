@@ -144,6 +144,8 @@ module.exports=async({start,stop,sleep,out})=>{
  await p.locator('.dialog').getByText('移到回收站',{exact:true}).waitFor()
  assert.match(await p.locator('.dialog').innerText(),/2 项/)
  await p.keyboard.press('Escape')
+ await p.locator('.dialog').waitFor({state:'detached'})
+ await p.locator('.batch').getByText('已选 2',{exact:true}).waitFor()
  await p.getByPlaceholder('筛选文件名或备注').fill('附录')
  const clearHidden=p.locator('.batch').getByText(/取消隐藏项的勾选/)
  await clearHidden.waitFor()

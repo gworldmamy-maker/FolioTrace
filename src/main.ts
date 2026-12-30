@@ -5,4 +5,5 @@ import './style.css'
 import './finish.css'
 import './materials.css'
 import './controls.css'
+import './records.css'
 mount(App,{target:document.getElementById('app')!})

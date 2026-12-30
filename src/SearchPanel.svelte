@@ -1,12 +1,12 @@
 <script>
  import {onMount,tick} from 'svelte'
  import {fmt} from './lib'
- import {buildSearch,searchRows,categories} from './search.mjs'
+ import {buildSearch,searchRows,categories,resultDetail} from './search.mjs'
  import {slide} from './slide.mjs'
  import Icon from './Icon.svelte'
  import FileIcon from './FileIcon.svelte'
- export let projects,files,versions,pid,query,open
- let scope=pid,arch=!!projects.find(p=>p.id===pid)?.archived,from='',to='',tag='',snap=false,category=0
+ export let projects,files,versions,pid,query,open,initialCategory=0
+ let scope=pid,arch=!!projects.find(p=>p.id===pid)?.archived,from='',to='',tag='',snap=false,category=initialCategory
  let input,list,selected=0
  const pageSize=60
  const icons=['Folder','File','Network','History','Boxes']
@@ -79,9 +79,14 @@
 </div>
 <div bind:this={list} class="matches">
  {#each results.slice(offset,offset+pageSize) as r,i}
-  <button class="quiet line" class:spotChoice={selected===offset+i} onclick={()=>open(r)} title={[r.name,r.project,r.extra].filter(Boolean).join(' · ')} >
+  {@const detail=r.hit||resultDetail(r,scope)}
+  <button class="quiet line" class:spotChoice={selected===offset+i} onclick={()=>open(r)} title={[r.name,r.project,r.hit,r.extra].filter(Boolean).join(' · ')} >
    {#if r.view===1}<FileIcon name={r.name}/>{:else}<Icon name={icons[r.view]}/>{/if}
-   <span class="grow"><span class="ellipsis name">{#each highlight(r.name,words) as part,j}{#if j===1}<mark>{part}</mark>{:else}{part}{/if}{/each}</span><small class="ellipsis">{r.archived?'已归档 · ':''}{r.view===0?r.extra||'项目概览':[r.project,r.extra].filter(Boolean).join(' / ')}</small></span>
+   <span class="grow"><span class="ellipsis name">{@render marked(r.name,words)}</span>
+    {#if r.archived||detail}<small class="ellipsis">
+     {r.archived?(detail?'已归档 · ':'已归档'):''}{r.hit&&r.pid!==scope?r.project+' / ':''}{@render marked(detail,words)}{r.hitCount>1?' 等 '+r.hitCount+' 份':''}
+    </small>{/if}
+   </span>
    <small>{r.view===2&&r.id?'节点':categories[r.view+1]}</small>
    <small class="date">{typeof r.time==='number'?fmt(r.time):r.time||''}</small>
   </button>
@@ -90,13 +95,16 @@
  {/each}
 </div>
 <div class="row summaryRow">
- <small role="status">{results.length?offset+1+'–'+Math.min(offset+pageSize,results.length)+' / '+results.length+' 条':'0 条结果'}</small>
+ <small role="status">{results.length>pageSize?offset+1+'–'+Math.min(offset+pageSize,results.length)+' / '+results.length+' 条':results.length+' 条结果'}</small>
  {#if results.length>pageSize}
   <button class="quiet" title="上一页" disabled={!offset} onclick={()=>move(offset-pageSize)}><Icon name="ChevronLeft"/></button>
   <button class="quiet" title="下一页" disabled={offset+pageSize>=results.length} onclick={()=>move(offset+pageSize)}><Icon name="ChevronRight"/></button>
  {/if}
  <div class="grow"></div><small>↑ ↓ 选择　 Enter 打开　 Esc 关闭</small>
 </div>
+{#snippet marked(text,words)}
+ {#each highlight(text,words) as part,j}{#if j===1}<mark>{part}</mark>{:else}{part}{/if}{/each}
+{/snippet}
 <style>
  .queryRow select{max-width:30%}
  .options{gap:10px}
@@ -107,6 +115,7 @@
  .searchTypes>button{flex:1;padding:0}
  .matches .line{height:54px;padding:3px 12px;gap:14px}
  .matches span,.matches small{display:block}
+ .matches .line .grow small.ellipsis{max-width:100%}
  .matches mark{color:var(--accent);font-weight:650;background:color-mix(in srgb,var(--accent) 11%,transparent);border-radius:3px}
  .matches .date{width:82px;text-align:right;font-variant-numeric:tabular-nums}
  .matches .spotChoice{box-shadow:inset 3px 0 var(--accent)}
