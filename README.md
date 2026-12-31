@@ -6,13 +6,15 @@
 
 ![FolioTrace 1.15.1 项目首页，展示自定义封面、项目阶段和最近进展](docs/images/projects.png)
 
-## 让 AI 把项目资料画成图
+## 让 AI 画出交付版本的来龙去脉
 
-> `@FolioTrace` 把海岸观测站的十月潮位资料画成一张图，点开节点就能查看对应文件。
+> `@FolioTrace` 汇报改过名，还存了两版。交付包里是哪一版？内部资料也打包了吗？画张图说明判断依据。
 
-[![Agent 从潮位复核事件出发，逐步连接四个分支和八份文件](docs/images/agent-map.gif)](docs/images/canvas.png)
+Agent 阅读了 FolioTrace 1.15.1 的源码和[回归测试](https://github.com/gworldmamy-maker/FolioTrace/blob/v1.15.1/tests/check.cjs#L41-L78)，自己选出三条线索，分别追踪文件改名、对比快照、核对交付清单。
 
-**13 个节点，12 条连线，本机绘制约 1 秒。** 仅计本次 MCP 绘图指令的执行时间，不含模型阅读和思考。动图以约 1/3 速度播放。
+[![Agent 分三路核对改名记录、两次快照和交付清单，确认测试包里只有《阶段汇报》V1 和清单](docs/images/agent-map.gif)](docs/images/agent-map.png)
+
+**原速实录 · 6.8 秒画出 24 个节点、29 条连线。** 从首个节点到成图，计入 MCP 绘制和逐步截图，不含阅读与构图。末帧停留 4 秒，可点击查看大图。
 
 ## 把复核意见和报告一起留存
 
@@ -20,7 +22,7 @@
 
 ![Agent 读取资料、定位复核原文、记录里程碑并留存四份文件，最后展开操作记录](docs/images/agent-review.gif)
 
-两段演示均在 FolioTrace 1.15.1 中用虚构资料和预先编写的 MCP 指令实录。协作演示在各步之间留有阅读停顿。
+这段协作演示使用虚构的海岸观测资料，按预先编写的 MCP 指令实录，步骤间留有阅读停顿。
 
 **接入 Codex**　打开「设置 → AI 与 MCP」，开启直接控制，点击「复制给 Agent」并发送给 Codex。直接控制允许读取资料和修改原件，请只连接可信客户端。[接入指南](docs/Agent接入.md)
 
